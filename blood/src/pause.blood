@@ -1,0 +1,46 @@
+namespace dictula
+
+// When a recording ends. All times are milliseconds of audio.
+
+/// A finished sentence followed by this much quiet ends the recording.
+pub const QUIET_AFTER_SENTENCE: u64 = 1_500
+/// So does this much quiet in the middle of one.
+pub const QUIET_ANYWHERE: u64 = 2_600
+/// Nobody spoke at all.
+pub const NOTHING_HEARD: u64 = 6_000
+pub const LONGEST: u64 = 120_000
+
+@derive(Copy, Eq)
+pub enum Phase {
+    Listening
+    Paused
+    Silent
+    Full
+}
+
+pub fn Phase.code(p: Phase) -> u32 {
+    match p {
+        .Listening => 0
+        .Paused => 1
+        .Silent => 2
+        .Full => 3
+    }
+}
+
+@derive(Copy)
+pub struct Moment {
+    now: u64
+    /// Whether any speech was heard, and when it was last heard.
+    spoke: bool = false
+    heard: u64 = 0
+    /// The model takes the last sentence for complete.
+    complete: bool = false
+}
+
+pub fn judge(m: Moment) -> Phase {
+    if m.now >= LONGEST { return .Full }
+    if !m.spoke { return if m.now >= NOTHING_HEARD { .Silent } else { .Listening } }
+    let quiet: u64 = if m.now > m.heard { m.now - m.heard } else { 0 }
+    let enough = if m.complete { QUIET_AFTER_SENTENCE } else { QUIET_ANYWHERE }
+    if quiet >= enough { .Paused } else { .Listening }
+}

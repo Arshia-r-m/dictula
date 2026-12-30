@@ -1,0 +1,8 @@
+# file	language the text should mostly be in	words that have to be in the text (* stands for anything)
+# Persian clips are in tests/data. English and mixed ones are made by scripts/make-test-clips.sh.
+en1.16k.wav	en	release moves to Thursday
+en2.16k.wav	en	ask them to send the invoice
+fa1.16k.wav	fa	هسته‌های ناپایداری
+fa2.16k.wav	fa	در ماه اکتبر آغاز شد
+fa3.16k.wav	fa	یک فرهنگ واحد است
+mix1.16k.wav	fa	send the invoice. بعضی*هسته‌های ناپایداری

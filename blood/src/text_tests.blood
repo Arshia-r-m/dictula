@@ -1,0 +1,49 @@
+namespace dictula
+
+test "tidy keeps one space and writes Persian letters" {
+    assert tidy("  hello   there \n") == "hello there"
+    assert tidy("كتاب علي") == "کتاب علی"
+    assert tidy("می‌روم") == "می‌روم"
+    assert tidy("") == ""
+}
+
+test "a text is named after its letters" {
+    assert written_in("Remind Sarah.") == 1
+    assert written_in("سلام، فردا") == 2
+    assert written_in("فایل PDF را بفرست") == 2
+    assert written_in("12:30") == 0
+}
+
+test "the pieces of a recording become one text" {
+    let lines = "[{\"text\":\"Hello,\",\"start\":0.1,\"end\":0.4},{\"text\":\"Sara.\",\"start\":0.5,\"end\":0.9}]\n[{\"text\":\"سلام\",\"start\":1,\"end\":2}]\n"
+    assert pieces_text(lines) == "Hello, Sara. سلام"
+    assert pieces_text("") == ""
+}
+
+test "a recording is cut only where the language changes" {
+    let t = joined([
+        Turn { from: 0, to: 10, lang: 0 }, Turn { from: 10, to: 20, lang: 2 }, Turn { from: 20, to: 30, lang: 2 }
+        Turn { from: 30, to: 40, lang: 1 }, Turn { from: 40, to: 50, lang: 0 }, Turn { from: 50, to: 60, lang: 2 }
+    ])
+    assert t.len() == 3
+    assert t[0].from == 0 && t[0].to == 30 && t[0].lang == 2
+    assert t[1].from == 30 && t[1].to == 50 && t[1].lang == 1
+    assert t[2].from == 50 && t[2].to == 60 && t[2].lang == 2
+    assert joined([Turn { from: 0, to: 5, lang: 1 }]).len() == 1
+}
+
+test "a guess at the language needs a neighbour that agrees" {
+    let t = joined([Turn { from: 0, to: 10, lang: 1 }, Turn { from: 10, to: 20, lang: 2, sure: false }, Turn { from: 20, to: 30, lang: 2 }])
+    assert t.len() == 2 && t[0].to == 10 && t[1].from == 10
+    let one = joined([Turn { from: 0, to: 10, lang: 2 }, Turn { from: 10, to: 20, lang: 1, sure: false }, Turn { from: 20, to: 30, lang: 2 }])
+    assert one.len() == 1 && one[0].lang == 2
+}
+
+test "a sentence is complete until another word comes" {
+    let a = Heard {}.after("[{\"type\":\"partial\",\"open\":[{\"text\":\"Hi\"}],\"tail\":[]}]")
+    assert a.open == 1 && !a.complete
+    let b = a.after("[{\"type\":\"commit\",\"words\":[{\"text\":\"Hi.\"}]},{\"type\":\"eou\",\"at\":1.0,\"p\":0.9}]")
+    assert b.committed == 1 && b.open == 0 && b.complete
+    let c = b.after("[{\"type\":\"partial\",\"open\":[],\"tail\":[{\"text\":\"and\"}]}]")
+    assert !c.complete
+}

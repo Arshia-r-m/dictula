@@ -1,0 +1,34 @@
+namespace dictula.try_file
+
+/// `MODELS CLIP.wav [0|1|2]`: plays a 16 kHz mono clip through a dictation as a microphone would, then prints what came of it.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, dictula.Speech } {
+        let args = std.os.args()
+        let err = Vec.filled<u8>(256, 0)
+        let models = dictula.Speech.load(std.bytes.of_str(args[0]).view_of(), mut err.items.slice_mut(0, 256))
+        if models == 0 {
+            std.sys.Stdio.eprintln("the models did not load")
+            return
+        }
+        let wav = std.sys.Fs.read(args[1])?
+        let wanted: u32 = if args.len() > 2 { (std.num.parse_u64(args[2]) ?? 0).to_u32() } else { 0 }
+        let pcm: Vec<f32> = []
+        let i: u64 = 44
+        while i + 1 < wav.len() {
+            let raw = wav[i].to_i32() + (wav[i + 1].to_i32() * 256)
+            pcm.push((if raw >= 32_768 { raw - 65_536 } else { raw }).to_f32() / 32_768.0)
+            i += 2
+        }
+        // The room after the speaker stops.
+        for _ in 0..64_000 { pcm.push(0.0) }
+        let d = dictula.Dictation.new(models, wanted, true)
+        let at: u64 = 0
+        let phase = dictula.Phase.Listening
+        while at + 1_600 <= pcm.len() && phase == dictula.Phase.Listening {
+            phase = d.feed(pcm.view_of()[at..at + 1_600])
+            at += 1_600
+        }
+        let text = d.finish()
+        std.sys.Stdio.write_out("phase=${phase.code()} stopped_ms=${at / 16} lang=${d.lang} text=$text\n")?
+    }
+}

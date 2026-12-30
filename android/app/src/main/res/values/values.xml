@@ -1,0 +1,21 @@
+<resources>
+  <color name="deep">#0A0B0D</color>
+  <color name="page">#111316</color>
+  <color name="ink">#F5F6F7</color>
+  <style name="App" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/page</item>
+    <item name="android:statusBarColor">@color/page</item>
+    <item name="android:navigationBarColor">@color/page</item>
+    <item name="android:colorAccent">@color/ink</item>
+    <item name="android:forceDarkAllowed">false</item>
+  </style>
+  <style name="Sheet" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowIsTranslucent">true</item>
+    <item name="android:windowBackground">@android:color/transparent</item>
+    <item name="android:colorAccent">@color/ink</item>
+    <item name="android:windowAnimationStyle">@android:style/Animation.InputMethod</item>
+    <item name="android:backgroundDimEnabled">true</item>
+    <item name="android:backgroundDimAmount">0.5</item>
+    <item name="android:forceDarkAllowed">false</item>
+  </style>
+</resources>

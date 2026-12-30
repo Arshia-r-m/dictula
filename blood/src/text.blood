@@ -1,0 +1,148 @@
+namespace dictula
+
+/// The words of a transcript as people write them: single spaces, and Persian letters where a model may answer Arabic ones.
+pub fn tidy(raw: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let gap = false
+    for c in raw.chars() {
+        if c == ' ' || c == '\n' || c == '\t' {
+            gap = !out.is_empty()
+            continue
+        }
+        if gap { out.push_byte(' ') }
+        gap = false
+        match c {
+            0x064A => out.push_str("ی")
+            0x0643 => out.push_str("ک")
+            _ => push_char(mut out, c)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn push_char(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xC0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else {
+        out.push_byte((0xF0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    }
+}
+
+/// The text of a finished recording: arrays of `{"text","start","end"}`, one a line.
+pub fn pieces_text(lines: str) -> str {
+    let all = std.bytes.Bytes.new()
+    for line in lines.lines() {
+        if line.trim().is_empty() { continue }
+        let cursor = std.json.Cursor.new(line.trim())
+        while (cursor.next_elem() ?? Option.None) is .Some(piece) {
+            all.push_str(piece.str_or("text", "") ?? "")
+            all.push_byte(' ')
+        }
+    }
+    tidy(all.to_str() ?? "")
+}
+
+/// The language most letters of a text belong to: 2 Persian, 1 English, 0 when it has no letters. The model may write either, whichever
+/// it was asked for.
+pub fn written_in(text: str) -> u32 {
+    let persian: u64 = 0
+    let latin: u64 = 0
+    for c in text.chars() {
+        if c >= 0x0620 && c <= 0x06D3 { persian += 1 }
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { latin += 1 }
+    }
+    if persian == 0 && latin == 0 { 0 } else if persian >= latin { 2 } else { 1 }
+}
+
+/// A stretch of a recording, in samples, and its language: 0 when nothing could be told.
+@derive(Copy)
+pub struct Turn {
+    pub from: u64
+    pub to: u64
+    pub lang: u32
+    /// Off when the language is only a guess.
+    pub sure: bool = true
+}
+
+/// Neighbours of one language become one stretch. A guess counts only when the nearest sure stretch on either side says the same;
+/// otherwise the part goes with the one before it, or after it at the start.
+pub fn joined(parts: Vec<Turn>) -> Vec<Turn> {
+    let out: Vec<Turn> = []
+    let before: u32 = 0
+    let i: u64 = 0
+    while i < parts.len() {
+        let p = parts[i]
+        let lang = p.lang
+        if !p.sure || lang == 0 {
+            let after: u32 = 0
+            let k = i + 1
+            while k < parts.len() && after == 0 {
+                if parts[k].sure { after = parts[k].lang }
+                k += 1
+            }
+            if before == 0 && after == 0 {
+                lang = p.lang
+            } else if lang == 0 || (lang != before && lang != after) {
+                lang = if before != 0 { before } else { after }
+            }
+        } else {
+            before = lang
+        }
+        let n = out.len()
+        if n > 0 && (lang == 0 || out[n - 1].lang == 0 || out[n - 1].lang == lang) {
+            let last = out[n - 1]
+            out[n - 1] = Turn { from: last.from, to: p.to, lang: if last.lang == 0 { lang } else { last.lang } }
+        } else {
+            out.push(Turn { from: p.from, to: p.to, lang })
+        }
+        i += 1
+    }
+    out
+}
+
+/// What one push of live audio said: words so far, and whether the sentence sounds complete.
+pub struct Heard {
+    pub committed: u64 = 0
+    pub open: u64 = 0
+    pub complete: bool = false
+}
+
+/// `old` with the events of one push applied. A new word opens the sentence again.
+pub fn Heard.after(old: Heard, events: str) -> Heard {
+    let new = Heard { committed: old.committed, open: old.open, complete: old.complete }
+    let cursor = std.json.Cursor.new(events.trim())
+    while (cursor.next_elem() ?? Option.None) is .Some(event) {
+        let kind = event.str_or("type", "") ?? ""
+        let before = new.committed + new.open
+        if kind == "commit" {
+            let n = count(event, "words")
+            new.committed += n
+            new.open = if new.open > n { new.open - n } else { 0 }
+        } else if kind == "partial" {
+            new.open = count(event, "open") + count(event, "tail")
+        } else if kind == "eou" {
+            new.complete = (event.f64_or("p", 0.0) ?? 0.0) > 0.5
+        }
+        if new.committed + new.open > before { new.complete = false }
+    }
+    new
+}
+
+priv fn count(event: std.json.Cursor, key: str) -> u64 {
+    let n: u64 = 0
+    if (event.get_field(key) ?? Option.None) is .Some(found) {
+        let words = found
+        while (words.next_elem() ?? Option.None) is .Some(_) { n += 1 }
+    }
+    n
+}

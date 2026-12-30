@@ -1,0 +1,84 @@
+namespace dictula
+
+priv fn facts() -> Facts {
+    // 2026-12-29 11:02 UTC, in Tehran's zone.
+    Facts { now: 1_798_542_120_000, zone: 12_600_000, mic: true, overlay: true, assistant: false, tile: false, running: false, state: 0, text: "", lang: 0, took: 0 }
+}
+
+priv fn app() -> App {
+    App { dir: "", saved: Saved.fresh(), screen: .Welcome }
+}
+
+test "times read as people say them" {
+    let f = facts()
+    assert clock(f.now, f.zone) == "14:32"
+    assert ago(f.now - 20_000, f.now, f.zone) == "Just now"
+    assert ago(f.now - 120_000, f.now, f.zone) == "2 min ago"
+    assert ago(f.now - 7_200_000, f.now, f.zone) == "12:32"
+    assert ago(f.now - 72_000_000, f.now, f.zone) == "Yesterday"
+    assert day_name(f.now - 3 * DAY, f.now, f.zone) == "3 days ago"
+}
+
+test "a note is tagged with what it is written in" {
+    assert tag("Hello.", 1) == "EN"
+    assert tag("سلام", 2) == "FA"
+    assert tag("سلام. See you there.", 2) == "FA + EN"
+}
+
+test "the first run leads home, and back walks it backwards" {
+    let a = app()
+    for act in ["start", "triggers", "try"] { let _ = a.tap(act, facts()) }
+    assert a.screen == Screen.Try
+    let _ = a.tap("back", facts())
+    assert a.screen == Screen.Triggers
+    let _ = a.tap("done", facts())
+    assert a.screen == Screen.Home && a.saved.settings.ready
+    assert a.tap("back", facts()) == "leave"
+}
+
+test "the bubble asks for what is missing first" {
+    let a = app()
+    assert a.tap("bubble", Facts { mic: false, ..facts() }) == "mic"
+    assert a.tap("bubble", Facts { overlay: false, ..facts() }) == "overlay"
+    assert a.tap("bubble", facts()) == "bubble"
+    assert a.tap("bubble", Facts { running: true, ..facts() }) == "unbubble"
+    assert !a.saved.settings.bubble
+}
+
+test "history is newest first, lasts a week and can be off" {
+    let f = facts()
+    let s = Saved.fresh()
+    s.keep("one", 1, f.now - 8 * DAY)
+    s.keep("two", 1, f.now - DAY)
+    s.keep("سه", 2, f.now)
+    assert s.notes.len() == 2
+    assert s.notes[0].text == "سه"
+    assert s.text_of(s.notes[1].id) == "two"
+    s.amend("three", 1, f.now)
+    assert s.notes.len() == 2 && s.notes[0].text == "three"
+    s.settings.history = false
+    s.keep("four", 1, f.now)
+    assert s.notes.len() == 2
+}
+
+test "a saved file comes back whole, and a damaged one starts fresh" {
+    let s = Saved.fresh()
+    s.keep("با \"نقل قول\"", 2, 5)
+    let back = Saved.read(std.json.encode(s))
+    assert back.notes[0].text == "با \"نقل قول\"" && back.notes[0].at == 5
+    assert Saved.read("{oops").notes.is_empty()
+}
+
+test "every screen is valid JSON" {
+    let a = app()
+    a.saved.keep("Hello \"there\"", 1, facts().now)
+    for s in [Screen.Welcome, Screen.Mic, Screen.Triggers, Screen.Try, Screen.Home, Screen.History, Screen.Settings] {
+        a.screen = s
+        for state in [0u32, 3u32] {
+            let out = draw(a, Facts { state, text: "x", ..facts() })
+            let c = std.json.Cursor.new(out)
+            c.skip_value()?
+            assert c.at_end()
+        }
+    }
+}

@@ -1,0 +1,11 @@
+# Everything that is built
+/out/
+/blood/vendor/
+
+# Yours alone: machine paths and signing keys
+/config.local.env
+/.signing/
+*.keystore
+*.jks
+
+.DS_Store

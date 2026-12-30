@@ -1,0 +1,34 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.dictula">
+  <!-- The version comes from config.env. -->
+  <!-- There is no INTERNET permission, and the app says so on its second screen. Keep it that way. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-feature android:name="android.hardware.microphone"/>
+  <application android:name=".Dictula" android:label="Dictula" android:icon="@mipmap/launcher" android:theme="@style/App"
+      android:allowBackup="false" android:supportsRtl="true" android:extractNativeLibs="false">
+    <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+    <!-- Hold home, the tile and "Dictate now" all open this. -->
+    <activity android:name=".SheetActivity" android:exported="true" android:theme="@style/Sheet" android:launchMode="singleTask" android:taskAffinity=""
+        android:excludeFromRecents="true" android:windowSoftInputMode="stateHidden|adjustResize"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
+      <intent-filter>
+        <action android:name="android.intent.action.ASSIST"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+      </intent-filter>
+    </activity>
+    <service android:name=".BubbleService" android:exported="false" android:foregroundServiceType="microphone"/>
+    <service android:name=".DictateTile" android:exported="true" android:label="Dictate" android:icon="@drawable/ic_mic"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+      <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+    </service>
+  </application>
+</manifest>

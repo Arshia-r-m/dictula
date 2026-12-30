@@ -1,0 +1,97 @@
+namespace dictula
+
+/// One finished dictation. `at` is milliseconds since 1970.
+@derive(std.Json)
+pub struct Note {
+    pub id: u64
+    pub text: str
+    pub lang: u32
+    pub at: i64
+}
+
+@derive(std.Json)
+pub struct Settings {
+    pub ready: bool
+    pub bubble: bool
+    pub lang: u32
+    pub on_pause: bool
+    pub vibrate: bool
+    pub sound: bool
+    pub size: u32
+    pub fade: bool
+    pub history: bool
+}
+
+@derive(std.Json)
+pub struct Saved {
+    pub settings: Settings
+    pub notes: Vec<Note>
+}
+
+pub const DAY: i64 = 86_400_000
+const KEPT: i64 = 604_800_000
+const MOST: u64 = 500
+
+pub fn Saved.fresh() -> Saved {
+    Saved {
+        settings: Settings {
+            ready: false
+            bubble: false
+            lang: 0
+            on_pause: true
+            vibrate: true
+            sound: false
+            size: 1
+            fade: true
+            history: true
+        }
+        notes: []
+    }
+}
+
+/// What a file holds; a missing or damaged one is a fresh start.
+pub fn Saved.read(file: str) -> Saved {
+    std.json.decode<Saved>(file) ?? Saved.fresh()
+}
+
+/// Newest first. Anything older than a week goes.
+pub fn Saved.keep(mut s: Saved, text: str, lang: u32, now: i64) {
+    s.expire(now)
+    if !s.settings.history || text.is_empty() { return }
+    let id: u64 = 1
+    for n in s.notes { if n.id >= id { id = n.id + 1 } }
+    let notes: Vec<Note> = [Note { id, text: text.clone(), lang, at: now }]
+    for n in s.notes {
+        if notes.len() < MOST { notes.push(n.clone()) }
+    }
+    s.notes = move notes
+}
+
+/// The last dictation again, after "Redo as" or an edit.
+pub fn Saved.amend(mut s: Saved, text: str, lang: u32, now: i64) {
+    if s.settings.history && !s.notes.is_empty() {
+        let _ = s.notes.try_remove(0)
+    }
+    s.keep(text, lang, now)
+}
+
+pub fn Saved.expire(mut s: Saved, now: i64) {
+    let notes: Vec<Note> = []
+    for n in s.notes {
+        if now - n.at < KEPT { notes.push(n.clone()) }
+    }
+    s.notes = move notes
+}
+
+pub fn Saved.forget(mut s: Saved, id: u64) {
+    let notes: Vec<Note> = []
+    for n in s.notes {
+        if n.id != id { notes.push(n.clone()) }
+    }
+    s.notes = move notes
+}
+
+pub fn Saved.text_of(s: Saved, id: u64) -> str {
+    for n in s.notes { if n.id == id { return n.text.clone() } }
+    ""
+}

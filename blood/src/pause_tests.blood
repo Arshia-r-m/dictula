@@ -1,0 +1,21 @@
+namespace dictula
+
+test "it waits for the first word, then gives up" {
+    assert judge(Moment { now: 5_900 }) == Phase.Listening
+    assert judge(Moment { now: 6_000 }) == Phase.Silent
+}
+
+test "a finished sentence ends sooner than an open one" {
+    let open = Moment { now: 5_000, spoke: true, heard: 3_400 }
+    assert judge(open) == Phase.Listening
+    assert judge(Moment { complete: true, ..open }) == Phase.Paused
+    assert judge(Moment { now: 6_000, ..open }) == Phase.Paused
+}
+
+test "a short breath between sentences does not end it" {
+    assert judge(Moment { now: 4_000, spoke: true, heard: 3_000, complete: true }) == Phase.Listening
+}
+
+test "two minutes is the limit, even while speaking" {
+    assert judge(Moment { now: 120_000, spoke: true, heard: 120_000 }) == Phase.Full
+}

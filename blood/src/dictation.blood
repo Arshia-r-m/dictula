@@ -1,0 +1,176 @@
+namespace dictula
+
+/// TinyASR and its language detector, through `native/speech.c`. Languages: 1 English, 2 Persian.
+pub extern service Speech {
+    fn load(dir: [u8], mut err: [u8]) -> u64 = "dt_load"
+    fn unload(models: u64) = "dt_unload"
+    fn speech(models: u64, pcm: [f32]) -> u64 = "dt_speech"
+    fn detect(models: u64, pcm: [f32]) -> u32 = "dt_detect"
+    fn tell(models: u64, pcm: [f32]) -> u32 = "dt_tell"
+    fn session(models: u64, lang: u32) -> u64 = "dt_session"
+    fn push(session: u64, pcm: [f32], mut out: [u8]) -> i64 = "dt_push"
+    fn session_free(session: u64) = "dt_session_free"
+    fn transcribe(models: u64, lang: u32, pcm: [f32], mut out: [u8]) -> i64 = "dt_transcribe"
+}
+
+const RATE: u64 = 16_000
+/// Speech is looked for in this much audio at the end.
+const WINDOW: u64 = 9_600
+/// The language is picked once this much speech is in, or sooner if the speaker already paused.
+const ENOUGH_TO_TELL: u64 = 24_000
+const A_WORD: u64 = 4_000
+const ROOM: u64 = 262_144
+/// No speech in this much audio is a pause where the language may change.
+const BREATH: u64 = 6_400
+/// A part with less speech than this goes with its neighbour: too little to tell a language by.
+const ENOUGH_TO_SWITCH: u64 = 9_600
+
+/// One recording, from the tap to the text.
+pub struct Dictation {
+    models: u64
+    /// What the person asked for: 0 lets the model tell.
+    wanted: u32
+    /// Off when only a tap ends it.
+    on_pause: bool
+    lang: u32 = 0
+    session: u64 = 0
+    pcm: Vec<f32>
+    spoke: bool = false
+    last_speech: u64 = 0
+    /// Where the speaker paused, in samples, one for each pause.
+    pauses: Vec<u64>
+    in_pause: bool = false
+    words: Heard
+    phase: Phase = .Listening
+}
+
+pub fn Dictation.new(models: u64, wanted: u32, on_pause: bool) -> Dictation {
+    Dictation { models, wanted, on_pause, pcm: [], pauses: [], words: Heard {} }
+}
+
+priv fn tail(pcm: Vec<f32>, n: u64) -> u64 {
+    if pcm.len() > n { pcm.len() - n } else { 0 }
+}
+
+/// Takes the next stretch of microphone audio and says whether to go on.
+pub fn Dictation.feed(mut d: Dictation, more: [f32]) -> Phase needs { Speech } {
+    if d.phase != Phase.Listening { return d.phase }
+    for x in more { d.pcm.push(x) }
+    let now = d.pcm.len()
+    let from = tail(d.pcm, WINDOW)
+    if Speech.speech(d.models, d.pcm.view_of()[from..now]) > 0 {
+        d.spoke = true
+        d.last_speech = now
+    }
+    let breath = d.spoke && Speech.speech(d.models, d.pcm.view_of()[tail(d.pcm, BREATH)..now]) == 0
+    if breath && !d.in_pause { d.pauses.push(now - BREATH / 2) }
+    d.in_pause = breath
+    if d.session != 0 {
+        listen(mut d, more)
+    } else if d.spoke {
+        open(mut d)
+    }
+    d.phase = judge(Moment {
+        now: now * 1_000 / RATE
+        spoke: d.spoke
+        heard: d.last_speech * 1_000 / RATE
+        complete: d.words.complete
+    })
+    if d.phase == Phase.Paused && !d.on_pause { d.phase = .Listening }
+    d.phase
+}
+
+/// Starts live recognition as soon as the language is known.
+priv fn open(mut d: Dictation) needs { Speech } {
+    let lang = d.wanted
+    if lang == 0 {
+        let said = Speech.speech(d.models, d.pcm.view_of())
+        let paused = d.last_speech < d.pcm.len()
+        if said < ENOUGH_TO_TELL && !(paused && said >= A_WORD) { return }
+        lang = Speech.detect(d.models, d.pcm.view_of())
+        if lang == 0 { return }
+    }
+    d.lang = lang
+    d.session = Speech.session(d.models, lang)
+    if d.session == 0 { return }
+    let all = d.pcm.clone()
+    listen(mut d, all.view_of())
+}
+
+priv fn listen(mut d: Dictation, pcm: [f32]) needs { Speech } {
+    let out = Vec.filled<u8>(ROOM, 0)
+    let n = Speech.push(d.session, pcm, mut out.items.slice_mut(0, ROOM))
+    if n <= 0 { return }
+    let events = std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) ?? ""
+    d.words = d.words.after(events)
+}
+
+/// The final text: the whole recording again, with everything said as context.
+pub fn Dictation.finish(mut d: Dictation) -> str needs { Speech } {
+    d.close()
+    if !d.spoke { return "" }
+    if d.wanted == 0 {
+        let turns = d.turns()
+        if turns.len() > 1 { return d.read_turns(turns) }
+    }
+    let lang = d.wanted
+    if lang == 0 { lang = Speech.detect(d.models, d.pcm.view_of()) }
+    if lang == 0 { lang = d.lang }
+    if lang == 0 { return "" }
+    let text = d.read_as(lang)
+    if written_in(text) != 0 { d.lang = written_in(text) }
+    text
+}
+
+/// The recording in stretches of one language, cut where the speaker paused.
+priv fn Dictation.turns(d: Dictation) -> Vec<Turn> needs { Speech } {
+    let parts: Vec<Turn> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i <= d.pauses.len() {
+        let to = if i < d.pauses.len() { d.pauses[i] } else { d.pcm.len() }
+        i += 1
+        if Speech.speech(d.models, d.pcm.view_of()[from..to]) < ENOUGH_TO_SWITCH && i <= d.pauses.len() { continue }
+        let told = Speech.tell(d.models, d.pcm.view_of()[from..to])
+        parts.push(Turn { from, to, lang: told % 4, sure: told < 4 })
+        from = to
+    }
+    joined(parts)
+}
+
+/// Each stretch in its own language, one after the other.
+priv fn Dictation.read_turns(mut d: Dictation, turns: Vec<Turn>) -> str needs { Speech } {
+    let all = std.bytes.Bytes.new()
+    for t in turns {
+        let text = d.read(t.lang, t.from, t.to)
+        if text.is_empty() { continue }
+        if !all.is_empty() { all.push_byte(' ') }
+        all.push_str(text)
+    }
+    let text = all.to_str() ?? ""
+    if written_in(text) != 0 { d.lang = written_in(text) }
+    text
+}
+
+/// The same recording as the other language, or nothing when it holds none of it.
+pub fn Dictation.redo(mut d: Dictation, lang: u32) -> str needs { Speech } {
+    let text = d.read_as(lang)
+    if written_in(text) == lang { text } else { "" }
+}
+
+priv fn Dictation.read_as(mut d: Dictation, lang: u32) -> str needs { Speech } {
+    d.lang = lang
+    d.read(lang, 0, d.pcm.len())
+}
+
+priv fn Dictation.read(d: Dictation, lang: u32, from: u64, to: u64) -> str needs { Speech } {
+    let out = Vec.filled<u8>(ROOM, 0)
+    let n = Speech.transcribe(d.models, lang, d.pcm.view_of()[from..to], mut out.items.slice_mut(0, ROOM))
+    if n <= 0 { return "" }
+    pieces_text(std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) ?? "")
+}
+
+pub fn Dictation.close(mut d: Dictation) needs { Speech } {
+    if d.session != 0 { Speech.session_free(d.session) }
+    d.session = 0
+}

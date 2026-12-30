@@ -1,0 +1,435 @@
+namespace dictula
+
+@derive(Copy, Eq)
+pub enum Screen { Welcome, Mic, Triggers, Try, Home, History, Settings }
+
+/// What only Android knows, told with every question.
+@derive(std.Json)
+pub struct Facts {
+    pub now: i64
+    /// Local time minus UTC, in milliseconds.
+    pub zone: i64
+    pub mic: bool
+    pub overlay: bool
+    pub assistant: bool
+    pub tile: bool
+    /// The bubble is on screen now.
+    pub running: bool
+    /// The recording on the Try it page: 0 none yet, 1 listening, 2 working, 3 done, 4 nothing heard, 5 no microphone.
+    pub state: u32
+    pub text: str
+    pub lang: u32
+    pub took: u32
+}
+
+pub struct App {
+    pub dir: str
+    pub saved: Saved
+    pub screen: Screen
+}
+
+/// The languages a text is written in, in short: FA, EN, or both.
+pub fn tag(text: str, lang: u32) -> str {
+    let persian = false
+    let latin: u64 = 0
+    for c in text.chars() {
+        if c >= 0x0620 && c <= 0x06D3 { persian = true }
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { latin += 1 }
+    }
+    if persian && latin > 1 { "FA + EN" } else if lang == 2 { "FA" } else { "EN" }
+}
+
+priv fn two(n: i64) -> str {
+    if n < 10 { "0$n" } else { "$n" }
+}
+
+pub fn clock(at: i64, zone: i64) -> str {
+    let minutes = ((at + zone) / 60_000) % 1_440
+    "${two(minutes / 60)}:${two(minutes % 60)}"
+}
+
+/// "Today", "Yesterday", or how many days ago, by the calendar where the phone is.
+pub fn day_name(at: i64, now: i64, zone: i64) -> str {
+    let days = (now + zone) / DAY - (at + zone) / DAY
+    if days <= 0 { "Today" } else if days == 1 { "Yesterday" } else { "$days days ago" }
+}
+
+pub fn ago(at: i64, now: i64, zone: i64) -> str {
+    let minutes = (now - at) / 60_000
+    if minutes < 1 { return "Just now" }
+    if minutes < 60 { return "$minutes min ago" }
+    let day = day_name(at, now, zone)
+    if day == "Today" { clock(at, zone) } else { day }
+}
+
+// A screen is a list of parts that Java draws with Android's own views. Every part has a kind, `k`; `act` is what a tap on it sends back.
+
+priv fn part(mut w: std.json.Writer, kind: str, text: str, act: str) {
+    w.begin_object()
+    w.field_str("k", kind)
+    w.field_str("text", text)
+    w.field_str("act", act)
+    w.end_object()
+}
+
+priv struct Row {
+    icon: str = ""
+    text: str
+    sub: str = ""
+    lang: u32 = 1
+    /// What stands at the end: switch, value, copy, button, or nothing.
+    end: str = ""
+    value: str = ""
+    on: bool = false
+    act: str = ""
+}
+
+priv fn row(mut w: std.json.Writer, r: Row) {
+    w.begin_object()
+    w.field_str("k", "row")
+    w.field_str("icon", r.icon)
+    w.field_str("text", r.text)
+    w.field_str("sub", r.sub)
+    w.field_u64("lang", r.lang.to_u64())
+    w.field_str("end", r.end)
+    w.field_str("value", r.value)
+    w.field_bool("on", r.on)
+    w.field_str("act", r.act)
+    w.end_object()
+}
+
+priv fn open_card(mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_str("k", "card")
+    w.key("rows")
+    w.begin_array()
+}
+
+priv fn close_card(mut w: std.json.Writer) {
+    w.end_array()
+    w.end_object()
+}
+
+priv fn step(mut w: std.json.Writer, n: u64) {
+    w.begin_object()
+    w.field_str("k", "step")
+    w.field_u64("n", n)
+    w.field_str("text", "Step $n of 4")
+    w.field_str("act", "back")
+    w.end_object()
+}
+
+priv fn languages(mut w: std.json.Writer, on: u32) {
+    part(mut w, "label", "Language", "")
+    w.begin_object()
+    w.field_str("k", "choice")
+    w.field_u64("on", if on == 0 { 0 } else if on == 2 { 1 } else { 2 })
+    w.field_str("a", "Auto")
+    w.field_str("b", "فارسی")
+    w.field_str("c", "English")
+    w.field_str("act", "lang")
+    w.end_object()
+}
+
+priv fn note_row(mut w: std.json.Writer, n: Note, sub: str) {
+    row(mut w, Row {
+        text: n.text.clone()
+        sub: "$sub · ${tag(n.text, n.lang)}"
+        lang: n.lang
+        end: "copy"
+        act: "copy:${n.id}"
+    })
+}
+
+pub fn draw(app: App, facts: Facts) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("screen", match app.screen {
+        .Welcome => "welcome"
+        .Mic => "mic"
+        .Triggers => "triggers"
+        .Try => "try"
+        .Home => "home"
+        .History => "history"
+        .Settings => "settings"
+    })
+    w.key("parts")
+    w.begin_array()
+    match app.screen {
+        .Welcome => welcome(mut w)
+        .Mic => mic(mut w, facts)
+        .Triggers => triggers(mut w, app, facts)
+        .Try => try_it(mut w, facts)
+        .Home => home(mut w, app, facts)
+        .History => history(mut w, app, facts)
+        .Settings => settings(mut w, app, facts)
+    }
+    w.end_array()
+    w.end_object()
+    (move w).finish()
+}
+
+priv fn welcome(mut w: std.json.Writer) {
+    part(mut w, "brand", "Step 1 of 4", "")
+    part(mut w, "grow", "", "")
+    part(mut w, "fangs", "", "")
+    part(mut w, "badge", "100% on this phone", "")
+    part(mut w, "hero", "Speak. It's on your clipboard.", "")
+    part(mut w, "lead", "Tap the bubble in any app, talk in Persian or English, then paste the text wherever you need it.", "")
+    part(mut w, "chips", "Works offline|No account|فارسی + English", "")
+    part(mut w, "grow", "", "")
+    part(mut w, "primary", "Get started", "start")
+}
+
+priv fn mic(mut w: std.json.Writer, facts: Facts) {
+    step(mut w, 2)
+    part(mut w, "title", "Allow the microphone", "")
+    part(mut w, "body", "Dictula needs it to hear you. It listens only while you see the timer.", "")
+    open_card(mut w)
+    row(mut w, Row { icon: "tap", text: "You start every recording", sub: "Nothing is recorded until you tap." })
+    row(mut w, Row { icon: "phone", text: "Audio stays on this phone", sub: "The app has no internet permission." })
+    row(mut w, Row { icon: "trash", text: "Recordings are not kept", sub: "Only the text is saved, and you can turn that off." })
+    close_card(mut w)
+    part(mut w, "grow", "", "")
+    if facts.mic {
+        part(mut w, "primary", "Continue", "triggers")
+    } else {
+        part(mut w, "primary", "Allow microphone", "allow_mic")
+        part(mut w, "quiet", "Not now", "triggers")
+    }
+}
+
+priv fn way_rows(mut w: std.json.Writer, app: App, facts: Facts, long: bool) {
+    row(mut w, Row {
+        icon: if long { "fangs" } else { "" }
+        text: "Floating bubble"
+        sub: if long { "A small button over every app. One tap to talk. Needs \"Display over other apps\"." } else { "" }
+        end: "switch"
+        on: app.saved.settings.bubble && facts.running
+        act: "bubble"
+    })
+    row(mut w, Row {
+        icon: if long { "home" } else { "" }
+        text: "Hold home"
+        sub: if long { "Long-press home, or swipe up from a bottom corner. Replaces your current assistant app." } else { "" }
+        end: if facts.assistant || !long { "value" } else { "button" }
+        value: if facts.assistant { "On" } else if long { "Set up" } else { "Off" }
+        act: "assistant"
+    })
+    row(mut w, Row {
+        icon: if long { "tile" } else { "" }
+        text: "Quick Settings tile"
+        sub: if long { "Pull down the notification shade and tap the tile. Needs no extra permission." } else { "" }
+        end: if facts.tile || !long { "value" } else { "button" }
+        value: if facts.tile { "Added" } else { "Add" }
+        act: if facts.tile { "" } else { "tile" }
+    })
+}
+
+priv fn triggers(mut w: std.json.Writer, app: App, facts: Facts) {
+    step(mut w, 3)
+    part(mut w, "title", "How do you want to start dictating?", "")
+    part(mut w, "body", "Turn on one or more.", "")
+    open_card(mut w)
+    way_rows(mut w, app, facts, true)
+    close_card(mut w)
+    part(mut w, "note", "You can change these later in Settings.", "")
+    part(mut w, "grow", "", "")
+    part(mut w, "primary", "Continue", "try")
+}
+
+priv fn try_it(mut w: std.json.Writer, facts: Facts) {
+    step(mut w, 4)
+    part(mut w, "title", "Try it", "")
+    part(mut w, "body", "Tap the mic and say a sentence in Persian or English. It stops when you pause.", "")
+    if facts.state == 3 {
+        w.begin_object()
+        w.field_str("k", "result")
+        w.field_str("text", facts.text)
+        w.field_u64("lang", facts.lang.to_u64())
+        w.field_str("a", tag(facts.text, facts.lang))
+        w.field_str("b", "${facts.took} s")
+        w.field_str("c", "Copied")
+        w.end_object()
+    }
+    part(mut w, "grow", "", "")
+    w.begin_object()
+    w.field_str("k", "mic")
+    w.field_u64("state", facts.state.to_u64())
+    w.field_str("text", match facts.state {
+        0 => "Tap to try"
+        1 => "Listening. Tap to stop."
+        2 => "Transcribing"
+        3 => "Tap to try again"
+        4 => "Didn't catch that. Tap to retry."
+        _ => "The microphone is off. Tap to allow it."
+    })
+    w.field_str("act", if facts.mic { "try_mic" } else { "allow_mic" })
+    w.end_object()
+    part(mut w, "grow", "", "")
+    part(mut w, "primary", if facts.state == 3 { "Done" } else { "Skip" }, "done")
+}
+
+priv fn home(mut w: std.json.Writer, app: App, facts: Facts) {
+    part(mut w, "top", "Dictula", "settings")
+    w.begin_object()
+    w.field_str("k", "status")
+    w.field_bool("on", facts.mic)
+    w.field_str("text", if facts.mic { "Ready" } else { "Microphone is off" })
+    w.field_str("more", if facts.mic { "· en-fa · on device" } else { "" })
+    w.end_object()
+    if facts.mic { part(mut w, "record", "Dictate now", "dictate") } else { part(mut w, "primary", "Allow microphone", "allow_mic") }
+    open_card(mut w)
+    way_rows(mut w, app, facts, false)
+    close_card(mut w)
+    languages(mut w, app.saved.settings.lang)
+    if app.saved.notes.is_empty() {
+        part(mut w, "label", "Recent", "")
+        part(mut w, "empty", if app.saved.settings.history { "What you dictate shows up here." } else { "History is off." }, "")
+    } else {
+        w.begin_object()
+        w.field_str("k", "label")
+        w.field_str("text", "Recent")
+        w.field_str("more", "See all")
+        w.field_str("act", "history")
+        w.end_object()
+        open_card(mut w)
+        let shown: u64 = 0
+        for n in app.saved.notes {
+            if shown < 3 { note_row(mut w, n, ago(n.at, facts.now, facts.zone)) }
+            shown += 1
+        }
+        close_card(mut w)
+    }
+}
+
+priv fn history(mut w: std.json.Writer, app: App, facts: Facts) {
+    part(mut w, "back", "History", "home")
+    if app.saved.notes.is_empty() {
+        part(mut w, "empty", if app.saved.settings.history { "Nothing here yet." } else { "History is off. Turn it on in Settings." }, "")
+        return
+    }
+    let day = ""
+    for n in app.saved.notes {
+        let its = day_name(n.at, facts.now, facts.zone)
+        if its != day {
+            if !day.is_empty() { close_card(mut w) }
+            part(mut w, "label", its, "")
+            open_card(mut w)
+            day = its.clone()
+        }
+        note_row(mut w, n, clock(n.at, facts.zone))
+    }
+    close_card(mut w)
+    w.begin_object()
+    w.field_str("k", "label")
+    w.field_str("text", "Kept on this phone for 7 days.")
+    w.field_str("more", "Clear all")
+    w.field_str("act", "clear")
+    w.end_object()
+}
+
+priv fn toggle(mut w: std.json.Writer, text: str, on: bool, act: str) {
+    row(mut w, Row { text: text.clone(), end: "switch", on, act: act.clone() })
+}
+
+priv fn cycle(mut w: std.json.Writer, text: str, value: str, act: str) {
+    row(mut w, Row { text: text.clone(), end: "value", value: value.clone(), act: act.clone() })
+}
+
+priv fn fact(mut w: std.json.Writer, text: str, value: str) {
+    row(mut w, Row { text: text.clone(), end: "fact", value: value.clone() })
+}
+
+priv fn settings(mut w: std.json.Writer, app: App, facts: Facts) {
+    let s = app.saved.settings.clone()
+    part(mut w, "back", "Settings", "home")
+    part(mut w, "label", "Ways to start", "")
+    open_card(mut w)
+    way_rows(mut w, app, facts, false)
+    close_card(mut w)
+    part(mut w, "label", "Dictation", "")
+    open_card(mut w)
+    cycle(mut w, "Language", match s.lang { 0 => "Auto-detect", 2 => "فارسی", _ => "English" }, "next_lang")
+    cycle(mut w, "Stop recording", if s.on_pause { "When I pause" } else { "When I tap" }, "next_stop")
+    cycle(mut w, "Longest recording", "2 minutes", "")
+    close_card(mut w)
+    part(mut w, "label", "Feedback", "")
+    open_card(mut w)
+    toggle(mut w, "Vibrate on start and copy", s.vibrate, "vibrate")
+    toggle(mut w, "Play a sound", s.sound, "sound")
+    close_card(mut w)
+    part(mut w, "label", "Bubble", "")
+    open_card(mut w)
+    cycle(mut w, "Size", match s.size { 0 => "Small", 1 => "Medium", _ => "Large" }, "next_size")
+    toggle(mut w, "Fade when idle", s.fade, "fade")
+    close_card(mut w)
+    part(mut w, "label", "Privacy", "")
+    open_card(mut w)
+    row(mut w, Row { text: "Keep history", sub: "7 days, on this phone only", end: "switch", on: s.history, act: "keep" })
+    close_card(mut w)
+    part(mut w, "label", "About", "")
+    open_card(mut w)
+    fact(mut w, "Speech model", "TinyASR en-fa")
+    fact(mut w, "Size", "34 MB")
+    fact(mut w, "Network", "none, runs offline")
+    close_card(mut w)
+}
+
+/// Does what a tap asked for. The answer is what Android has to do, one order a line: mic, overlay, assistant, tile, bubble, unbubble,
+/// try, dictate, `copy:` and the note's id, or leave.
+pub fn App.tap(mut app: App, act: str, facts: Facts) -> str {
+    let order = ""
+    match act {
+        "start" => app.screen = .Mic
+        "triggers" => app.screen = .Triggers
+        "try" => app.screen = .Try
+        "home" => app.screen = .Home
+        "history" => app.screen = .History
+        "settings" => app.screen = .Settings
+        "done" => {
+            app.saved.settings.ready = true
+            app.screen = .Home
+        }
+        "allow_mic" => order = "mic"
+        "assistant" => order = "assistant"
+        "tile" => order = if facts.tile { "" } else { "tile" }
+        "try_mic" => order = "try"
+        "dictate" => order = if facts.mic { "dictate" } else { "mic" }
+        "bubble" => {
+            if app.saved.settings.bubble && facts.running {
+                app.saved.settings.bubble = false
+                order = "unbubble"
+            } else {
+                app.saved.settings.bubble = true
+                order = if !facts.mic { "mic" } else if !facts.overlay { "overlay" } else { "bubble" }
+            }
+        }
+        "back" => app.screen = match app.screen {
+            .Mic => .Welcome
+            .Triggers => .Mic
+            .Try => .Triggers
+            .History | .Settings => .Home
+            other => {
+                order = "leave"
+                other
+            }
+        }
+        "lang0" => app.saved.settings.lang = 0
+        "lang1" => app.saved.settings.lang = 2
+        "lang2" => app.saved.settings.lang = 1
+        "next_lang" => app.saved.settings.lang = match app.saved.settings.lang { 0 => 2, 2 => 1, _ => 0 }
+        "next_stop" => app.saved.settings.on_pause = !app.saved.settings.on_pause
+        "next_size" => app.saved.settings.size = (app.saved.settings.size + 1) % 3
+        "vibrate" => app.saved.settings.vibrate = !app.saved.settings.vibrate
+        "sound" => app.saved.settings.sound = !app.saved.settings.sound
+        "fade" => app.saved.settings.fade = !app.saved.settings.fade
+        "keep" => {
+            app.saved.settings.history = !app.saved.settings.history
+            if !app.saved.settings.history { app.saved.notes = [] }
+        }
+        "clear" => app.saved.notes = []
+        _ => if act.starts_with("copy:") { order = act.clone() }
+    }
+    order
+}
