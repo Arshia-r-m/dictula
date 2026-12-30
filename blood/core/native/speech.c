@@ -7,6 +7,13 @@
 #include "tinyasr.h"
 #include "tinylid.h"
 
+// The build stores the models under the names of their jobs, whichever files config.env picks for them.
+#define RECOGNISER "recogniser.tzf"
+#define VOICE_DETECTOR "voice.onnx"
+#define LANGUAGE_DETECTOR "languages.bin"
+// The two languages the app is built for, as the language detector is asked for them.
+#define LANGUAGES "en,fa"
+
 typedef struct { tinyasr_models *asr; TinylidModel *lid; } Models;
 
 static const char *code(uint32_t lang) { return lang == 2 ? "fa" : "en"; }
@@ -36,9 +43,9 @@ uint64_t dt_load(const uint8_t *dir, size_t dir_len, uint8_t *err, size_t err_le
     char asr[1024], vad[1024], lid[1024];
     if (err_len == 0 || dir_len > 900) return 0;
     err[0] = 0;
-    snprintf(asr, sizeof asr, "%.*s/en-fa.tzf", (int)dir_len, dir);
-    snprintf(vad, sizeof vad, "%.*s/silero_vad.onnx", (int)dir_len, dir);
-    snprintf(lid, sizeof lid, "%.*s/tinylid.bin", (int)dir_len, dir);
+    snprintf(asr, sizeof asr, "%.*s/" RECOGNISER, (int)dir_len, dir);
+    snprintf(vad, sizeof vad, "%.*s/" VOICE_DETECTOR, (int)dir_len, dir);
+    snprintf(lid, sizeof lid, "%.*s/" LANGUAGE_DETECTOR, (int)dir_len, dir);
     Models *m = calloc(1, sizeof *m);
     size_t vad_len = 0, lid_len = 0;
     uint8_t *vad_file = slurp(vad, &vad_len), *lid_file = slurp(lid, &lid_len);
@@ -83,7 +90,7 @@ uint64_t dt_speech(uint64_t models, const float *pcm, size_t n) {
 uint32_t dt_detect(uint64_t models, const float *pcm, size_t n) {
     Models *m = (Models *)(uintptr_t)models;
     char lang[32];
-    if (tinylid_detect(m->lid, pcm, n, "en,fa", lang, sizeof lang, NULL) != 1) return 0;
+    if (tinylid_detect(m->lid, pcm, n, LANGUAGES, lang, sizeof lang, NULL) != 1) return 0;
     return strcmp(lang, "fa") == 0 ? 2 : 1;
 }
 
@@ -92,7 +99,7 @@ uint32_t dt_tell(uint64_t models, const float *pcm, size_t n) {
     Models *m = (Models *)(uintptr_t)models;
     char lang[32];
     float p = 0;
-    if (tinylid_detect(m->lid, pcm, n, "en,fa", lang, sizeof lang, &p) != 1) return 0;
+    if (tinylid_detect(m->lid, pcm, n, LANGUAGES, lang, sizeof lang, &p) != 1) return 0;
     return (strcmp(lang, "fa") == 0 ? 2 : 1) + (p < 0.3f ? 4 : 0);
 }
 
@@ -102,7 +109,7 @@ uint32_t dt_guess(uint64_t models, const float *pcm, size_t n) {
     uint32_t count = tinylid_num_languages(m->lid), best = 0;
     float *p = count ? calloc(count, sizeof(float)) : NULL;
     if (!p || n == 0) { free(p); return 0; }
-    if (tinylid_predict(m->lid, pcm, n, 16000, 0, p) == 0 && tinylid_restrict(m->lid, p, "en,fa", p) == 0) {
+    if (tinylid_predict(m->lid, pcm, n, 16000, 0, p) == 0 && tinylid_restrict(m->lid, p, LANGUAGES, p) == 0) {
         float en = 0, fa = 0;
         for (uint32_t i = 0; i < count; i++) {
             const char *name = tinylid_language(m->lid, i);

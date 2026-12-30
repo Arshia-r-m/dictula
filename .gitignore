@@ -1,6 +1,6 @@
 # Everything that is built
 /out/
-/blood/vendor/
+/blood/core/vendor/
 
 # Yours alone: machine paths and signing keys
 /config.local.env

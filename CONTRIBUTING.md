@@ -22,7 +22,7 @@ internet permission.
 
 ## Tests
 
-`make test` runs Blood's unit tests (`*_tests.blood` in `blood/src` and `blood/ui/src`) and then real recordings through the speech models
+`make test` runs Blood's unit tests (`*_tests.blood` in `blood/core/src` and `blood/ui/src`) and then real recordings through the speech models
 (`tests/clips.tsv`).
 
 - Change to the dictation logic: add a unit test.

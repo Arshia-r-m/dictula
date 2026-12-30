@@ -9,6 +9,7 @@ if [ -f "$ROOT/config.local.env" ]; then . "$ROOT/config.local.env"; fi
 OUT=${DICTULA_OUT:-$ROOT/out}
 TINYASR=$ROOT/third_party/tinyasr
 SRC=$ROOT/android/app/src/main
+VENDOR=$ROOT/blood/core/vendor
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -59,7 +60,7 @@ need_tinyasr() {
 }
 
 # vendor host|android
-# Blood links what it finds in blood/vendor, and a host linker stumbles over Android's library,
+# Blood links what it finds in blood/core/vendor, and a host linker stumbles over Android's library,
 # so that folder holds TinyASR for one of the two at a time.
 vendor() {
     local lib
@@ -69,17 +70,20 @@ vendor() {
         *) die "vendor: host or android" ;;
     esac
     [ -f "$lib" ] || die "TinyASR is not built yet. Run: make setup"
-    rm -rf "$ROOT/blood/vendor"
-    mkdir -p "$ROOT/blood/vendor/lib" "$ROOT/blood/vendor/include"
-    cp "$lib" "$ROOT/blood/vendor/lib/"
-    cp "$TINYASR"/include/*.h "$ROOT/blood/vendor/include/"
+    rm -rf "$VENDOR"
+    mkdir -p "$VENDOR/lib" "$VENDOR/include"
+    cp "$lib" "$VENDOR/lib/"
+    cp "$TINYASR"/include/*.h "$VENDOR/include/"
 }
 
-# models DIR: unpacks the speech models there, once.
+# models DIR: unpacks the speech models there, once, under the names blood/core/native/speech.c opens them by.
 models() {
+    local from="$SPEECH_RECOGNISER $SPEECH_VOICE_DETECTOR $SPEECH_LANGUAGE_DETECTOR"
+    if [ -d "$1" ] && [ "$(cat "$1.from" 2>/dev/null)" = "$from" ]; then return; fi
+    rm -rf "$1"
     mkdir -p "$1"
-    local m
-    for m in $SPEECH_MODELS; do
-        if [ ! -f "$1/$m" ]; then gunzip -c "$TINYASR/models/$m.gz" > "$1/$m"; fi
-    done
+    gunzip -c "$TINYASR/models/$SPEECH_RECOGNISER.gz" > "$1/recogniser.tzf"
+    gunzip -c "$TINYASR/models/$SPEECH_VOICE_DETECTOR.gz" > "$1/voice.onnx"
+    gunzip -c "$TINYASR/models/$SPEECH_LANGUAGE_DETECTOR.gz" > "$1/languages.bin"
+    echo "$from" > "$1.from"
 }

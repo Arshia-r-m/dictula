@@ -1,3 +1,4 @@
+/// The app without a screen: dictation, settings, history, and what every screen says.
 // `vendor/` is filled by scripts/env.sh with TinyASR's headers and its library for one platform at a time:
 // Android gets only what `common` says, and a host linker stumbles over Android's library.
 Package {

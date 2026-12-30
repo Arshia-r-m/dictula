@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.2
+
+- The speech models are named in one place, `config.env`. The app unpacks whatever the build put into it, once for every
+  build that is installed, and removes the models of the build before.
+- Every Blood package has a folder of its own: `blood/core`, `ui`, `android` and `try_file`.
+- `make clean` and `make distclean` follow `DICTULA_OUT`.
+
 ## 0.3.1
 
 - Has the fixes of 0.2.2 for recordings that came back empty. 0.3.0 did not.

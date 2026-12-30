@@ -13,11 +13,11 @@ Dictula is one Blood library, which also draws the interface, inside a thin Andr
 
 | Layer | Files | Job |
 |---|---|---|
-| Blood, `dictula` | `blood/src/dictation.blood`, `pause.blood`, `text.blood` | Takes audio in pieces, decides when the speaker has finished, splits a recording where the language changes, and returns the text |
-| Blood, `dictula` | `blood/src/screens.blood`, `talk.blood`, `store.blood` | Says what is on each of the app's seven screens, in the bubble and in the sheet, answers taps, keeps settings and history |
+| Blood, `dictula` | `blood/core/src/dictation.blood`, `pause.blood`, `text.blood` | Takes audio in pieces, decides when the speaker has finished, splits a recording where the language changes, and returns the text |
+| Blood, `dictula` | `blood/core/src/screens.blood`, `talk.blood`, `store.blood` | Says what is on each of the app's seven screens, in the bubble and in the sheet, answers taps, keeps settings and history |
 | Blood, `dictula.ui` | `blood/ui/src` | Draws that. `page.blood`, `bubble.blood` and `sheet.blood` are the layouts, `look.blood` the colours and type, `glyphs.blood` the icons and the voice, `words.blood` Persian lines |
 | Blood, `dictula.android` | `blood/android/src` | The functions Android calls: `core.blood` for `Core.java`, `view.blood` for Blood's view |
-| C | `blood/native/speech.c`, `blood/android/native/bridge.c` | Calls TinyASR for Blood, and lets Java and Blood call each other (JNI) |
+| C | `blood/core/native/speech.c`, `blood/android/native/bridge.c` | Calls TinyASR for Blood, and lets Java and Blood call each other (JNI) |
 | C and Java, Blood's own | `blood/android/host`, `org/bloodlang/ui` | A view with a Vulkan surface, touch, text shaping, the text field and accessibility |
 | Java | `Core.java`, `Recorder.java` | Loads the library, unpacks the models, records, copies to the clipboard |
 | Java | `Stage.java` | One Blood view: tells it what to show and hears what was tapped |
@@ -76,7 +76,7 @@ only the bubble on screen. It starts as fast as before.
 
 - Blood has one Android target, 64-bit ARM.
 - Blood's Android host has to be copied into this repository, see `blood/android/host/README.md`.
-- Blood's host linker can't be handed Android's TinyASR, so `blood/vendor/` holds one platform's library at a time and the
+- Blood's host linker can't be handed Android's TinyASR, so `blood/core/vendor/` holds one platform's library at a time and the
   scripts swap it (`vendor` in `scripts/env.sh`).
 - TinyASR reads a recording in one language. Dictula splits at pauses and reads each stretch in its own, which is why a
   switch in mid-sentence is lost.

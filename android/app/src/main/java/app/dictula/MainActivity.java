@@ -20,7 +20,7 @@ import java.util.TimeZone;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** The app's screens, which `blood/src/screens.blood` lists and `page.blood` draws. This does what Blood orders after a tap. */
+/** The app's screens, which `blood/core/src/screens.blood` lists and `page.blood` draws. This does what Blood orders after a tap. */
 public final class MainActivity extends Activity {
     private Stage stage;
     private Recorder trying;

@@ -22,7 +22,7 @@ install: apk
 	scripts/install.sh
 
 clean:
-	rm -rf out/work out/dictula.apk out/try_file
+	scripts/clean.sh
 
 distclean:
-	rm -rf out blood/vendor
+	scripts/clean.sh all

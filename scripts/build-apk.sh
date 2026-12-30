@@ -20,7 +20,8 @@ blood=$!
 
 # Assets: fonts (not compressed, because Blood reads them in place), speech models, and the licences that have to travel with them.
 cp "$SRC"/assets/* "$work/assets/"
-models "$work/assets"
+models "$work/assets/models"
+rm "$work/assets/models.from"
 cp "$TINYASR/LICENSE" "$work/assets/LICENSE-TinyASR.txt"
 
 # Java: the Android shell.

@@ -108,3 +108,11 @@ test "the try page says why nothing came of a recording" {
     }
     assert seen == ["Didn't catch that. Tap to retry.", "No sound from the mic. Tap to retry."]
 }
+
+test "home and settings name the recogniser that ships" {
+    let a = app()
+    a.screen = .Home
+    let seen = false
+    for p in page(a, facts()).parts { if p is .Status { on: _, text: _, more } { seen = more == "· en-fa · on device" } }
+    assert seen
+}

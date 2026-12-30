@@ -1,0 +1,10 @@
+/// A program for this computer that plays a recording through a dictation as a microphone would. scripts/test.sh runs it
+/// on every clip of tests/clips.tsv.
+Package {
+    name: "dictula.try_file"
+    src: "src"
+    caps: [.Stdio, .Fs, .Env]
+    deps: [
+        Dep { name: "dictula", allow_ffi: true, caps: [.Stdio, .Fs, .Env] },
+    ]
+}

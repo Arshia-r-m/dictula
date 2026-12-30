@@ -3,6 +3,7 @@ package app.dictula;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Handler;
@@ -39,9 +40,8 @@ final class Core {
     static { System.loadLibrary("dictula"); }
 
     static final ExecutorService speech = Executors.newSingleThreadExecutor(r -> new Thread(r, "speech"));
-    private static final String[] MODELS = {"en-fa.tzf", "silero_vad.onnx", "tinylid.bin"};
-    /** Goes up when a model file changes, so that a phone unpacks it again. */
-    private static final String MODELS_VERSION = "models-1";
+    /** The folder of the APK's assets that the build puts the speech models in. */
+    private static final String MODELS = "models";
 
     /** Two of the numbers that {@link #screen()} answers with, which are those of `dictula.Screen`. */
     static final int MIC = 1, TRIGGERS = 2;
@@ -89,17 +89,23 @@ final class Core {
     /** The models, unpacked and loaded the first time they are asked for. */
     static long models() throws IOException {
         if (models != 0) return models;
-        File dir = new File(context.getNoBackupFilesDir(), MODELS_VERSION);
+        File home = context.getNoBackupFilesDir();
+        // One folder for every build that gets installed, so that a phone never reads the models of an older one.
+        File dir = new File(home, MODELS + "-" + installed());
         if (!dir.isDirectory()) {
-            File half = new File(context.getNoBackupFilesDir(), "half");
+            File[] old = home.listFiles();
+            if (old != null) for (File f : old) remove(f);
+            String[] names = context.getAssets().list(MODELS);
+            if (names == null || names.length == 0) throw new IOException("the app has no speech models");
+            File half = new File(home, MODELS);
             half.mkdirs();
             byte[] some = new byte[1 << 16];
-            for (String name : MODELS) {
-                try (InputStream in = context.getAssets().open(name); OutputStream to = new FileOutputStream(new File(half, name))) {
+            for (String name : names) {
+                try (InputStream in = context.getAssets().open(MODELS + "/" + name); OutputStream to = new FileOutputStream(new File(half, name))) {
                     for (int n; (n = in.read(some)) > 0; ) to.write(some, 0, n);
                 }
             }
-            if (!half.renameTo(dir)) throw new IOException("could not store the speech model");
+            if (!half.renameTo(dir)) throw new IOException("could not store the speech models");
         }
         try {
             return models = load(utf8(dir.getPath()));
@@ -107,11 +113,24 @@ final class Core {
             // The files on the phone are not what they should be. Unpack them once more before giving up.
             if (retried) throw e;
             retried = true;
-            File[] old = dir.listFiles();
-            if (old != null) for (File f : old) f.delete();
-            dir.delete();
+            remove(dir);
             return models();
         }
+    }
+
+    /** When this build was installed. */
+    private static long installed() {
+        try {
+            return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void remove(File f) {
+        File[] in = f.listFiles();
+        if (in != null) for (File each : in) remove(each);
+        f.delete();
     }
 
     static void copy(String text) {

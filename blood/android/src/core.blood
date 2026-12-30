@@ -17,6 +17,9 @@ priv fn text_of(bytes: [u8]) -> str {
     std.text.from_utf8_slice(bytes) ?? ""
 }
 
+/// Settings and history, in the app's private folder.
+const SAVED: str = "dictula.json"
+
 priv fn facts_of(bytes: [u8]) -> dictula.Facts {
     std.json.decode_bytes<dictula.Facts>(bytes) ?? dictula.Facts {
         now: 0, zone: 0, mic: false, overlay: false, assistant: false, tile: false, running: false, state: 0, text: "", lang: 0, took: 0
@@ -25,7 +28,7 @@ priv fn facts_of(bytes: [u8]) -> dictula.Facts {
 
 /// Written beside the old file first, so a phone that dies in between keeps one of them.
 priv fn save(app: dictula.App) needs { std.sys.Fs } {
-    let path = "${app.dir}/dictula.json"
+    let path = "${app.dir}/$SAVED"
     try {
         std.sys.Fs.write("$path.new", std.bytes.of_str(std.json.encode(app.saved)))?
         std.sys.Fs.rename("$path.new", path)?
@@ -38,7 +41,7 @@ priv fn save(app: dictula.App) needs { std.sys.Fs } {
 pub fn open(dir: [u8]) -> u64 {
     provide { std.sys.SystemFs } {
         let folder = text_of(dir)
-        let file = std.sys.Fs.read_text("$folder/dictula.json") ?? ""
+        let file = std.sys.Fs.read_text("$folder/$SAVED") ?? ""
         let saved = dictula.Saved.read(file)
         let screen = if saved.settings.ready { dictula.Screen.Home } else { dictula.Screen.Welcome }
         std.hot.box_new(dictula.App { dir: folder, saved, screen })

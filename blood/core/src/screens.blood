@@ -122,6 +122,10 @@ pub struct Page {
 }
 
 /// The names of the choice in the order they stand, and which of them a language is.
+/// The recogniser that ships, as TinyASR calls it, and its size on the phone. scripts/build-apk.sh prints the real size.
+const MODEL: str = "en-fa"
+const MODEL_SIZE: str = "34 MB"
+
 pub const LANGUAGES: [str; 3] = ["Auto", "فارسی", "English"]
 pub fn choice_of(lang: u32) -> u32 {
     if lang == 0 { 0 } else if lang == 2 { 1 } else { 2 }
@@ -263,7 +267,7 @@ priv fn home(app: App, facts: Facts) -> Vec<Part> {
         .Status {
             on: facts.mic
             text: if facts.mic { "Ready" } else { "Microphone is off" }
-            more: if facts.mic { "· en-fa · on device" } else { "" }
+            more: if facts.mic { "· $MODEL · on device" } else { "" }
         }
         if facts.mic { .Record { text: "Dictate now", act: "dictate" } } else { .Primary { text: "Allow microphone", act: "allow_mic" } }
         ways(app, facts, false)
@@ -336,8 +340,8 @@ priv fn settings(app: App, facts: Facts) -> Vec<Part> {
         .Card([Row { text: "Keep history", sub: "7 days, on this phone only", end: .Switch(s.history), act: "keep" }])
         .Label("About")
         .Card([
-            fact("Speech model", "TinyASR en-fa")
-            fact("Size", "34 MB")
+            fact("Speech model", "TinyASR $MODEL")
+            fact("Size", MODEL_SIZE)
             fact("Network", "none, runs offline")
         ])
     ]

@@ -31,11 +31,11 @@ Speech is recognised on the phone. The app has no internet permission.
 
 | Part | Language | Lines | What it does |
 |---|---|---|---|
-| [`blood/src`](blood/src) | [Blood](https://github.com/anomalyco/blood) | 1,000 | The dictation, when it stops, language switching, settings, history, and what every screen, the bubble and the sheet say |
+| [`blood/core`](blood/core) | [Blood](https://github.com/anomalyco/blood) | 1,000 | The dictation, when it stops, language switching, settings, history, and what every screen, the bubble and the sheet say |
 | [`blood/ui`](blood/ui) | Blood | 1,000 | Draws all of it: layout, type, icons, Persian text, the voice as dots |
 | [`blood/android`](blood/android) | Blood | 300 | What Android calls: one view per window |
 | [`android/app/src/main/java`](android/app/src/main/java/app/dictula) | Java | 1,100 | What Android demands of Java: windows, permissions, the microphone, the notification, the tile |
-| [`blood/native`](blood/native), [`blood/android/native`](blood/android/native) | C | 260 | Glue between Blood, TinyASR and Java |
+| [`blood/core/native`](blood/core/native), [`blood/android/native`](blood/android/native) | C | 300 | Glue between Blood, TinyASR and Java |
 | [`blood/android/host`](blood/android/host) and `org/bloodlang/ui` | C, Java | not ours | Blood's own Android host, copied unchanged |
 | [`third_party/tinyasr`](https://github.com/dkaraush/tinyasr) | Rust | not ours | Speech recognition, voice detection and language detection |
 
@@ -59,13 +59,16 @@ It builds on macOS and should on Linux. It has only been built on macOS on Apple
 
 You need:
 
-- [Blood](https://github.com/anomalyco/blood) 0.0.26, exactly
-- a JDK 17 or later
-- the Android SDK with build-tools 36.0.0, platform 35 and NDK 28.2
+- [Blood](https://github.com/anomalyco/blood), exactly the version in `config.env`
+- a JDK
+- the Android SDK with build-tools, a platform and the NDK
 - Rust with the Android target: `rustup target add aarch64-linux-android`
 
+[`config.env`](config.env) says which version of each. The scripts check, and name what is missing.
+The first build needs the internet once: Blood fetches its UI library at the versions in `blood/package.lock`.
+
 ```sh
-git clone --recurse-submodules <this repository>
+git clone --recurse-submodules https://github.com/Arshia-r-m/dictula
 cd dictula
 make setup     # builds TinyASR, once
 make test      # unit tests, then real recordings through the speech models
@@ -99,11 +102,12 @@ own key, and keep both out of the repository.
 
 ```
 android/app/src/main/   the Android shell, in the usual layout: AndroidManifest.xml, java/, res/, assets/
-blood/                  the Blood workspace; tests are the *_tests.blood files
-  src/, native/         dictula: the app without a screen, and the C glue to TinyASR
+blood/                  the Blood workspace, one folder a package; tests are the *_tests.blood files
+  core/                 dictula: the app without a screen, and the C glue to TinyASR
   ui/                   dictula.ui: draws it, and knows nothing about Java
   android/              dictula.android: what Android calls, the C glue to Java, and Blood's Android host
-scripts/                build-tinyasr.sh, build-apk.sh, test.sh, install.sh; env.sh finds the tools
+  try_file/             dictula.try_file: plays a recording through the core on this computer, for the tests
+scripts/                what the Makefile runs; env.sh reads the configuration and finds the tools
 tests/                  clips.tsv says what each recording must come out as; data/ has the recordings
 third_party/tinyasr/    git submodule
 docs/                   architecture notes and screenshots

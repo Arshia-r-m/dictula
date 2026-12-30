@@ -1,2 +1,3 @@
-/// `dictula` is the app without a screen, `dictula.ui` draws it, and `dictula.android` puts both into a phone.
-Workspace { members: [".", "ui", "android"] }
+/// `dictula` (core) is the app without a screen, `dictula.ui` draws it, `dictula.android` puts both into a phone,
+/// and `dictula.try_file` runs the first on this computer for the tests.
+Workspace { members: ["core", "ui", "android", "try_file"] }
