@@ -34,7 +34,7 @@ Speech is recognised on the phone. The app has no internet permission.
 | [`blood/core`](blood/core) | [Blood](https://github.com/anomalyco/blood) | 1,000 | The dictation, when it stops, language switching, settings, history, and what every screen, the bubble and the sheet say |
 | [`blood/ui`](blood/ui) | Blood | 1,000 | Draws all of it: layout, type, icons, Persian text, the voice as dots |
 | [`blood/android`](blood/android) | Blood | 300 | What Android calls: one view per window |
-| [`android/app/src/main/java`](android/app/src/main/java/app/dictula) | Java | 1,100 | What Android demands of Java: windows, permissions, the microphone, the notification, the tile |
+| [`android/app/src/main/java`](android/app/src/main/java/io/github/arshia_r_m/dictula) | Java | 1,100 | What Android demands of Java: windows, permissions, the microphone, the notification, the tile |
 | [`blood/core/native`](blood/core/native), [`blood/android/native`](blood/android/native) | C | 300 | Glue between Blood, TinyASR and Java |
 | [`blood/android/host`](blood/android/host) and `org/bloodlang/ui` | C, Java | not ours | Blood's own Android host, copied unchanged |
 | [`third_party/tinyasr`](https://github.com/dkaraush/tinyasr) | Rust | not ours | Speech recognition, voice detection and language detection |
@@ -83,7 +83,7 @@ There is no Gradle. [`scripts/build-apk.sh`](scripts/build-apk.sh) calls `blood`
 
 Nothing about your machine is in the scripts.
 
-- [`config.env`](config.env) has every version and setting: the app's version, SDK levels, tool versions, which speech models
+- [`config.env`](config.env) has every version and setting: the app's ID and version, SDK levels, tool versions, which speech models
   ship, and the signing defaults.
 - `config.local.env` is yours and is not in git. Copy [`config.local.env.example`](config.local.env.example) to it for tool
   paths, a different output folder or a release key.

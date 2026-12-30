@@ -28,7 +28,7 @@ cp "$TINYASR/LICENSE" "$work/assets/LICENSE-TinyASR.txt"
 "$BUILD_TOOLS/aapt2" compile --dir "$SRC/res" -o "$work/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$SRC/AndroidManifest.xml" --java "$work/gen" -A "$work/assets" -0 ttf \
     --min-sdk-version "$ANDROID_MIN_SDK" --target-sdk-version "$ANDROID_TARGET_SDK" \
-    --version-code "$APP_VERSION_CODE" --version-name "$APP_VERSION_NAME" -o "$work/app.apk" "$work/res.zip"
+    --rename-manifest-package "$APP_ID" --version-code "$APP_VERSION_CODE" --version-name "$APP_VERSION_NAME" -o "$work/app.apk" "$work/res.zip"
 find "$SRC/java" "$work/gen" -name '*.java' > "$work/sources.txt"
 "$JAVA_HOME/bin/javac" -nowarn -Xlint:-options -source "$JAVA_RELEASE" -target "$JAVA_RELEASE" -classpath "$ANDROID_JAR" -d "$work/classes" "@$work/sources.txt"
 find "$work/classes" -name '*.class' > "$work/classes.txt"

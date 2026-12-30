@@ -1,4 +1,4 @@
-package app.dictula;
+package io.github.arshia_r_m.dictula;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

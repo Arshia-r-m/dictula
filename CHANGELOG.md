@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- The app's ID is `io.github.arshia_r_m.dictula`, and `APP_ID` in `config.env` sets it. It was `app.dictula`, a domain
+  that isn't the project's. To a phone this is a new app: it installs beside an older Dictula, which keeps its settings
+  and history until you remove it.
+
 ## 0.3.2
 
 - The speech models are named in one place, `config.env`. The app unpacks whatever the build put into it, once for every

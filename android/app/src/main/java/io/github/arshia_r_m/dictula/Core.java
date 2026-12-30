@@ -1,4 +1,4 @@
-package app.dictula;
+package io.github.arshia_r_m.dictula;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;

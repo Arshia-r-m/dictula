@@ -1,4 +1,4 @@
-package app.dictula;
+package io.github.arshia_r_m.dictula;
 
 import android.Manifest;
 import android.content.pm.PackageManager;

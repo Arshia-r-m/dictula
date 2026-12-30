@@ -1,5 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.dictula">
-  <!-- The version comes from config.env. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.arshia_r_m.dictula">
+  <!-- `package` is where the Java code lives. The ID the app is installed under and its version come from config.env. -->
   <!-- There is no INTERNET permission, and the app says so on its second screen. Keep it that way. -->
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>

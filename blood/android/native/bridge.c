@@ -6,6 +6,9 @@
 #include <sys/utsname.h>
 #include <unistd.h>
 
+// Where the app's Java classes live: the `package` of AndroidManifest.xml, with slashes.
+#define JAVA "io/github/arshia_r_m/dictula/"
+
 int32_t blood_last_trap_code(void);
 const char *blood_last_trap_msg(void);
 uint64_t dictula_open(const uint8_t *dir, size_t len);
@@ -124,9 +127,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"spoke", "(J)I", spoke},
         {"end", "(J)V", end},
     };
-    jclass core = (*e)->FindClass(e, "app/dictula/Core");
+    jclass core = (*e)->FindClass(e, JAVA "Core");
     if (!core || (*e)->RegisterNatives(e, core, all, sizeof all / sizeof *all) != JNI_OK) return JNI_ERR;
-    jclass found = (*e)->FindClass(e, "app/dictula/Stage");
+    jclass found = (*e)->FindClass(e, JAVA "Stage");
     if (!found || !(heard = (*e)->GetStaticMethodID(e, found, "heard", "(I[B)V"))) return JNI_ERR;
     stage = (*e)->NewGlobalRef(e, found);
     return blood_android_register_view((uint64_t)(uintptr_t)vm);
