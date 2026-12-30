@@ -3,3 +3,6 @@
 *.ttf binary
 *.png binary
 *.keystore binary
+# Copied from Blood, see blood/android/host/README.md
+/blood/android/host/** linguist-vendored
+/android/app/src/main/java/org/bloodlang/** linguist-vendored

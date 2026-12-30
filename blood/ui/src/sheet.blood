@@ -1,0 +1,121 @@
+/// Dictation in a sheet at the foot of the screen: hold home, the tile and "Dictate now". It also edits a finished text.
+namespace dictula.ui
+
+fn editor(s: Model, t: dictula.Talk) -> ui.android.Editor {
+    let size = ui.android.scaled_size(s.curve.view_of(), 17.0)
+    let e = ui.android.Editor {
+        keyboard: .Message, action: .Newline, face: if latin(t.text) { ui.FACE_REGULAR } else { FA }
+        size, line_height: size * 1.5, height: size * 1.5 * 3.0, max_height: size * 1.5 * 8.0
+        rgb: INK, caret_rgb: .Some(INK), follow_caret: true
+    }
+    let end = t.text.len()
+    e.set(t.text.clone(), end, end)
+    e
+}
+
+/// Where the edited text is, for the focus and the keyboard.
+pub fn field() -> ui.Id { ui.key("over").child("sheet").child("panel").child("well").child("entry") }
+
+fn draw_sheet(s: Model, mut v: ui.View<Msg>) {
+    let t = s.talk.clone()
+    let foot = s.edges.bottom + if t.lift { 112.0 } else { 8.0 }
+    let lies = v.spring("foot", foot, motion.SNAP)
+    v.stack("over", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.rect("away", ui.Box { w: .Fill, h: .Fill })
+        v.on_click(.Act("close"))
+        v.describe_label("Close")
+        let all = v.style(ui.Style { pad: around(8.0 + s.edges.left, s.edges.top, 8.0 + s.edges.right, lies) })
+        v.col("sheet", ui.Box { w: .Fill, h: .Fill, justify: .End, style: all }) { mut v =>
+            let bg = v.style(ui.Style { bg: .Some(rgb(PAGE)), radius: 20.0, border_w: 1.0, border: .Some(edge()), pad: around(16.0, 16.0, 16.0, 20.0) })
+            v.col("panel", ui.Box { style: bg }) { mut v =>
+                v.on_click(.Hold)
+                panel(s, mut v, t)
+            }
+        }
+    }
+}
+
+fn panel(s: Model, mut v: ui.View<Msg>, t: dictula.Talk) {
+    let wide = v.vp().w - 16.0 - s.edges.left - s.edges.right - 34.0
+    if t.edit {
+        head(s, mut v, "Edit", dictula.tag(t.text, t.lang), "", 0)
+        gap(mut v, "g", 16.0)
+        // The field grows with its text, which Android measures without any space around it, so that is this box's.
+        let well = v.style(ui.Style { bg: .Some(rgb(DEEP)), radius: 12.0, border_w: 1.0, border: .Some(rgb(RULE)), pad: ui.Insets.xy(16.0, 12.0) })
+        v.col("well", ui.Box { min_h: s.editor.line_height * 3.0 + 24.0, style: well }) { mut v => s.editor.declare(mut v, "entry", "Dictated text", ui.Style { bg: .Some(rgb(DEEP)) }) }
+        two(s, mut v, "Cancel", .Act("close"), "Copy", .Save)
+        return
+    }
+    match t.state {
+        1 => {
+            head(s, mut v, "Listening", if t.wants() == 0 { "Auto" } else { dictula.language(t.wants()) }, "dot", RED)
+            gap(mut v, "g1", 12.0)
+            let well = v.style(ui.Style { bg: .Some(rgb(DEEP)), radius: 12.0, border_w: 1.0, border: .Some(hair()), pad: around(12.0, 0.0, 16.0, 0.0) })
+            v.row("well", ui.Box { h: .Fixed(72.0), align: .Center, gap: 12.0, style: well }) { mut v =>
+                matrix(s, mut v, std.num.max((wide - 28.0 - 12.0 - 70.0) / PITCH, 8.0).to_u64())
+                v.space()
+                let clock = v.style(type_of(s, 20.0, ui.FACE_MONO, INK))
+                v.text("clock", dictula.length(s.voice.ms), clock)
+            }
+            note(s, mut v, if t.on_pause() { "Speak in Persian or English. It stops when you pause." } else { "Speak in Persian or English. Tap Stop when you are done." })
+            two(s, mut v, "Cancel", .Act("close"), "Stop and copy", .Act("stop"))
+        }
+        2 => {
+            head(s, mut v, "Transcribing…", "", "", 0)
+            note(s, mut v, "Usually under a second.")
+            two(s, mut v, "Cancel", .Act("close"), "", .Hold)
+        }
+        3 => {
+            head(s, mut v, "Copied", dictula.tag(t.text, t.lang), "check", GREEN)
+            gap(mut v, "g1", 16.0)
+            said(s, mut v, "said", t.text, t.lang, 17.0, wide, 8)
+            note(s, mut v, "Paste it anywhere. This sheet closes by itself unless you touch it.")
+            gap(mut v, "g2", 20.0)
+            v.row("more", ui.Box { gap: 8.0 }) { mut v =>
+                button(s, mut v, "redo", redo(t, 48.0, 12.0))
+                button(s, mut v, "edit", Button { text: "Edit", act: .Act("edit"), tall: 48.0, radius: 12.0 })
+            }
+            gap(mut v, "g3", 8.0)
+            button(s, mut v, "done", Button { text: "Done", act: .Act("close"), bg: INK, ink: DEEP, tall: 52.0, radius: 12.0 })
+        }
+        4 => {
+            head(s, mut v, "Didn't catch that", "", "", 0)
+            note(s, mut v, "No speech was heard. Your clipboard is as it was.")
+            two(s, mut v, "Close", .Act("close"), "Retry", .Act("again"))
+        }
+        5 => {
+            head(s, mut v, "Microphone is off", "", "dot", ORANGE)
+            note(s, mut v, "Permission is missing, or a call is using the microphone.")
+            two(s, mut v, "Close", .Act("close"), "Open Dictula", .Act("open"))
+        }
+        _ => {}
+    }
+}
+
+fn head(s: Model, mut v: ui.View<Msg>, title: str, side: str, mark: str, color: u32) {
+    let st = v.style(type_of(s, 18.0, ui.FACE_SEMIBOLD, INK))
+    v.row("head", ui.Box { min_h: 32.0, align: .Center, gap: 10.0 }) { mut v =>
+        if mark == "dot" { dot(mut v, "mark", color) } else if !mark.is_empty() { glyph(mut v, "mark", mark, 18.0, color) }
+        v.text("title", title, st)
+        v.describe_heading()
+        v.describe_live_polite()
+        v.space()
+        if !side.is_empty() { plate(s, mut v, "side", side) }
+    }
+}
+
+fn note(s: Model, mut v: ui.View<Msg>, text: str) {
+    gap(mut v, "gn", 14.0)
+    words(s, mut v, "note", text, 14.0, .Left)
+}
+
+/// The quiet one, and the light one beside it if there is one.
+fn two(s: Model, mut v: ui.View<Msg>, quiet: str, move first: Msg, loud: str, move second: Msg) {
+    gap(mut v, "g9", 20.0)
+    v.row("two", ui.Box { gap: 8.0 }) { mut v =>
+        let wide = v.vp().w - 16.0 - s.edges.left - s.edges.right - 34.0
+        let w: ui.Sizing = if loud.is_empty() { .Fill } else { .Fixed(((wide - 8.0) / 2.6).floor()) }
+        button(s, mut v, "quiet", Button { text: quiet.clone(), act: first.clone(), tall: 52.0, radius: 12.0, w })
+        if !loud.is_empty() { button(s, mut v, "loud", Button { text: loud.clone(), act: second.clone(), bg: INK, ink: DEEP, tall: 52.0, radius: 12.0 }) }
+    }
+}

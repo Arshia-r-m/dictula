@@ -1,0 +1,30 @@
+namespace dictula
+
+test "the bubble says what the recording is doing" {
+    let on = Settings { lang: 0, on_pause: true, size: 1, ..Saved.fresh().settings }.packed()
+    assert Talk {}.says() == Says.Nothing
+    assert Talk { state: 1, settings: on, room: 400.0 }.says() == Says.Pill { hint: "Listening. Stops when you pause." }
+    assert Talk { state: 1, room: 400.0 }.says() == Says.Pill { hint: "Listening. Tap to stop." }
+    assert Talk { state: 1, room: 90.0 }.says() == Says.Pill { hint: "" }
+    assert Talk { state: 2 }.says() == Says.Nothing
+    assert Talk { state: 2, text: "Hello", slow: true }.says() == Says.Card
+    assert Talk { state: 3, menu: true }.says() == Says.Menu
+    assert Talk { state: 0, menu: true, drag: true }.says() == Says.Target
+    assert Talk { settings: on }.tall() == 56.0 && Talk { settings: on }.on_pause()
+}
+
+test "redo names the other language" {
+    assert Talk { lang: 2 }.redo() == "Redo as English"
+    assert Talk { lang: 1 }.redo() == "Redo as Persian"
+    assert Talk { lang: 1, only: true }.redo() == "No Persian heard"
+}
+
+test "a clock counts minutes and seconds" {
+    assert length(0) == "0:00"
+    assert length(65_900) == "1:05"
+}
+
+test "settings are packed as Core.java reads them" {
+    let s = Settings { ready: true, bubble: true, lang: 2, on_pause: true, vibrate: false, sound: false, size: 2, fade: true, history: true }
+    assert s.packed() == 2 | (2 << 2) | 16 | 128 | 256 | 512
+}

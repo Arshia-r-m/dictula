@@ -69,16 +69,29 @@ test "a saved file comes back whole, and a damaged one starts fresh" {
     assert Saved.read("{oops").notes.is_empty()
 }
 
-test "every screen is valid JSON" {
+test "every screen arrives as it was sent" {
     let a = app()
     a.saved.keep("Hello \"there\"", 1, facts().now)
     for s in [Screen.Welcome, Screen.Mic, Screen.Triggers, Screen.Try, Screen.Home, Screen.History, Screen.Settings] {
         a.screen = s
         for state in [0u32, 3u32] {
-            let out = draw(a, Facts { state, text: "x", ..facts() })
-            let c = std.json.Cursor.new(out)
-            c.skip_value()?
-            assert c.at_end()
+            let sent = page(a, Facts { state, text: "x", ..facts() })
+            let text = std.json.encode(sent)
+            let got = std.json.decode<Page>(text)?
+            assert got.parts.len() == sent.parts.len()
+            assert std.json.encode(got) == text
         }
     }
+}
+
+test "history puts each day in a card of its own" {
+    let f = facts()
+    let a = app()
+    a.saved.keep("one", 1, f.now - DAY)
+    a.saved.keep("two", 1, f.now)
+    a.saved.keep("three", 1, f.now)
+    a.screen = .History
+    let rows: Vec<u64> = []
+    for p in page(a, f).parts { if p is .Card(c) { rows.push(c.len()) } }
+    assert rows.len() == 2 && rows[0] == 2 && rows[1] == 1
 }

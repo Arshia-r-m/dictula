@@ -1,0 +1,79 @@
+/// One model for every view of the app. Android tells a view what it is and what to show, and hears back what was tapped.
+namespace dictula.ui
+
+@derive(Copy, Eq)
+pub enum Kind { Page, Bubble, Says, Sheet }
+
+@derive(Eq)
+pub enum Msg {
+    /// Goes to Android as it is, see `dictula.App.tap` and `Talk`.
+    Act(str)
+    /// The edited text is wanted.
+    Save
+    /// The ring around the cross moves on.
+    Beat
+    /// Keeps a tap from reaching what lies under.
+    Hold
+}
+
+pub struct Model {
+    pub kind: Kind = .Page
+    pub page: dictula.Page = dictula.Page { screen: "", parts: [] }
+    pub talk: dictula.Talk = dictula.Talk {}
+    pub voice: Voice = Voice {}
+    /// What the phone's bars, camera and keyboard cover, in dp.
+    pub edges: ui.android.Insets = ui.android.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
+    /// How Android scales text of each size.
+    pub curve: Vec<u8> = []
+    pub now: u64 = 0
+    /// When the card came up, for the ring that runs out.
+    pub since: u64 = 0
+    /// How large the window beside the bubble has to be, once that is known.
+    pub fits: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    pub editor: ui.android.Editor = ui.android.Editor {}
+    /// For Android, once the event is over.
+    pub tell: Vec<str> = []
+}
+
+/// The card and the menu close by themselves after this long. BubbleService.java counts it too.
+pub const STAYS_NS: u64 = 5_000_000_000
+
+/// What to show has changed.
+pub fn Model.hear(mut s: Model, talk: dictula.Talk, now: u64) {
+    let card = s.talk.says() is .Card && s.talk.text == talk.text && s.talk.state == talk.state
+    if !card { s.since = now }
+    if talk.state != 1 { s.voice = Voice {} }
+    if talk.edit && !s.talk.edit { s.editor = editor(s, talk) }
+    s.talk = talk.clone()
+}
+
+/// How much of its time is left, from 1 to 0.
+pub fn Model.left(s: Model) -> f32 {
+    1.0 - s.now.saturating_sub(s.since).to_f32() / STAYS_NS.to_f32()
+}
+
+pub fn on(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Act(what) => s.tell.push(what)
+        .Save => {
+            let text = s.editor.value.trim()
+            s.tell.push("save:$text")
+        }
+        .Beat => if s.kind == Kind.Says && s.talk.state == 3 && s.left() > 0.0 { cmds.after(std.time.millis(40), .Beat) }
+        .Hold => {}
+    }
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    match s.kind {
+        .Page => draw_page(s, mut v)
+        .Bubble => draw_bubble(s, mut v)
+        .Says => draw_says(s, mut v)
+        .Sheet => draw_sheet(s, mut v)
+    }
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(s: Model, mut v: ui.View<Msg>) { dictula.ui.draw(s, mut v) }
+    fn on(mut s: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) { dictula.ui.on(mut s, msg.clone(), mut cmds) }
+}

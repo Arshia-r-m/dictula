@@ -1,0 +1,144 @@
+/// The bubble and what it says, each in a window of its own over other apps. Android places the windows and
+/// follows the finger, because the window moves with it; everything seen in them is drawn here.
+namespace dictula.ui
+
+fn draw_bubble(s: Model, mut v: ui.View<Msg>) {
+    let tall = s.talk.tall()
+    let on = s.talk.state == 1
+    let seen = v.spring("seen", if s.talk.resting { 0.5 } else { 1.0 }, motion.SNAP)
+    let grown = v.spring("grown", if on { 1.0 } else { 0.0 }, motion.SNAP)
+    let all = v.style(ui.Style { pad: around(8.0, 10.0, 8.0, 14.0), opacity: seen, group_opacity: true }) // room for the shadow
+    v.col("bubble", ui.Box { w: .Fill, h: .Fill, style: all }) { mut v =>
+        let bg = v.style(floating(14.0 * tall / 48.0, if on { INK } else { DEEP }))
+        v.row("plate", ui.Box { w: .Fixed(tall), h: .Fixed(tall), align: .Center, justify: .Center, style: bg }) { mut v =>
+            v.on_click(.Act("tap"))
+            v.describe_label(s.talk.bubble())
+            if on { stop(mut v, tall / 48.0 * (8.0 + 5.0 * grown)) } else { fangs(mut v, "fangs", tall * 2.0 / 3.0 / 68.0) }
+        }
+    }
+}
+
+/// Android can't size a window by what Blood draws in it, so this is laid out as if there were room without end,
+/// measured (see `Model.measure`), and only seen once the window has the size that was asked for.
+fn draw_says(s: Model, mut v: ui.View<Msg>) {
+    let vp = v.vp()
+    let fits = (vp.w - s.fits.w).abs() < 2.0 && (vp.h - s.fits.h).abs() < 2.0
+    let all = v.style(ui.Style { opacity: if fits { 1.0 } else { 0.0 } })
+    // The outermost box is always as large as the window, so the room is made inside it.
+    v.col("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("all", ui.Box { w: .Fixed(480.0), h: .Fixed(1200.0), style: all }) { mut v =>
+            let pad = v.style(ui.Style { pad: around(8.0, 8.0, 8.0, 14.0) })
+            v.col("fit", ui.Box { w: .Hug, h: .Hug, align: if s.talk.left { .Start } else { .End }, gap: 8.0, style: pad }) { mut v =>
+                match s.talk.says() {
+                    .Nothing => {}
+                    .Pill { hint } => {
+                        if !hint.is_empty() {
+                            let bg = v.style(ui.Style { pad: around(10.0, 6.0, 10.0, 6.0), ..floating(10.0, DEEP) })
+                            let st = v.style(type_of(s, 12.0, ui.FACE_REGULAR, QUIET))
+                            v.row("hint", ui.Box { w: .Hug, style: bg }) { mut v => v.text("text", hint, st) }
+                        }
+                        let bg = v.style(ui.Style { pad: around(14.0, 0.0, 12.0, 0.0), ..floating(14.0, DEEP) })
+                        v.row("pill", ui.Box { w: .Hug, h: .Fixed(s.talk.tall()), align: .Center, gap: 10.0, style: bg }) { mut v =>
+                            v.on_click(.Act("stop"))
+                            v.describe_label("Listening. Tap to stop.")
+                            recording(s, mut v, 16)
+                        }
+                    }
+                    .Words { warn, text, button: name, act } => {
+                        let bg = v.style(ui.Style { pad: around(14.0, 0.0, if name.is_empty() { 14.0 } else { 4.0 }, 0.0), ..floating(14.0, DEEP) })
+                        let st = v.style(type_of(s, 14.0, ui.FACE_SEMIBOLD, INK))
+                        v.row("pill", ui.Box { w: .Hug, h: .Fixed(s.talk.tall()), align: .Center, gap: 10.0, style: bg }) { mut v =>
+                            v.on_click(.Act(act.clone()))
+                            if warn { dot(mut v, "dot", ORANGE) }
+                            v.text("text", text, st)
+                            v.describe_live_polite()
+                            if !name.is_empty() {
+                                button(s, mut v, "button", Button { text: name.clone(), act: .Act(act.clone()), tall: s.talk.tall() - 8.0, radius: 10.0, w: .Hug })
+                            }
+                        }
+                    }
+                    .Card => result(s, mut v)
+                    .Menu => menu(s, mut v)
+                    .Target => {
+                        let bg = v.style(ui.Style { pad: around(20.0, 0.0, 24.0, 0.0), ..floating(14.0, DEEP) })
+                        let st = v.style(type_of(s, 14.0, ui.FACE_SEMIBOLD, INK))
+                        v.row("target", ui.Box { w: .Hug, min_h: 48.0, align: .Center, gap: 10.0, style: bg }) { mut v =>
+                            glyph(mut v, "close", "close", 18.0, INK)
+                            v.text("text", "Drop to hide", st)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Where that is measured.
+pub fn fit() -> ui.Id { ui.key("window").child("all").child("fit") }
+
+/// How large the window has to be. Told to Android when it changes.
+pub fn Model.measure(mut s: Model, r: Option<ui.Rect>) -> bool {
+    if s.kind != Kind.Says || s.talk.says() == dictula.Says.Nothing { return false }
+    let .Some(at) = r else { return false }
+    let now = ui.Size.new(at.w.ceil(), at.h.ceil())
+    if now.w == s.fits.w && now.h == s.fits.h { return false }
+    s.fits = now
+    s.tell.push("fit:${now.w.to_i64()}:${now.h.to_i64()}")
+    true
+}
+
+fn result(s: Model, mut v: ui.View<Msg>) {
+    let t = s.talk.clone()
+    let bg = v.style(ui.Style { pad: ui.Insets.all(6.0), ..floating(14.0, DEEP) })
+    v.col("card", ui.Box { w: .Fixed(304.0), style: bg }) { mut v =>
+        let head = v.style(ui.Style { pad: around(10.0, 0.0, 0.0, 0.0) })
+        v.row("head", ui.Box { min_h: 44.0, align: .Center, style: head }) { mut v =>
+            copied(s, mut v, "copied", dictula.tag(t.text, t.lang), "${t.took} ms", 14.0)
+            v.space()
+            v.row("close", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
+                v.on_click(.Act("close"))
+                v.describe_label("Close")
+                let left = s.left()
+                v.canvas_static("ring", ui.Size.new(26.0, 26.0)) { mut c =>
+                    let p = std.f32.PI
+                    let ring = round(RULE, 1.5)
+                    c.arc(pt(13.0, 13.0), 12.0, 0.0, 2.0 * p, ring)
+                    if left > 0.0 { c.arc(pt(13.0, 13.0), 12.0, -0.5 * p, (2.0 * left - 0.5) * p, round(INK, 1.5)) }
+                    let cross = round(QUIET, 1.5)
+                    c.line(pt(9.0, 9.0), pt(17.0, 17.0), cross)
+                    c.line(pt(17.0, 9.0), pt(9.0, 17.0), cross)
+                }
+            }
+        }
+        let pad = v.style(ui.Style { pad: around(10.0, 2.0, 10.0, 12.0) })
+        v.col("text", ui.Box { style: pad }) { mut v => said(s, mut v, "said", t.text, t.lang, 16.0, 304.0 - 34.0, 4) }
+        v.row("buttons", ui.Box { gap: 6.0 }) { mut v =>
+            button(s, mut v, "redo", redo(t, 44.0, 8.0))
+            button(s, mut v, "edit", Button { text: "Edit", act: .Act("edit") })
+        }
+    }
+}
+
+fn redo(t: dictula.Talk, tall: f32, radius: f32) -> Button {
+    Button { text: t.redo(), act: .Act("redo"), ink: if t.only { QUIET } else { INK }, on: !t.only && t.state == 3, tall, radius }
+}
+
+fn menu(s: Model, mut v: ui.View<Msg>) {
+    let bg = v.style(ui.Style { pad: around(8.0, 10.0, 8.0, 8.0), ..floating(14.0, DEEP) })
+    v.col("card", ui.Box { w: .Fixed(260.0), style: bg }) { mut v =>
+        let label = v.style(ui.Style { pad: around(8.0, 0.0, 0.0, 8.0), ..type_of(s, 13.0, ui.FACE_SEMIBOLD, INK) })
+        v.text_box("label", "Language", .Fill, .Hug, label)
+        v.describe_heading()
+        choice(s, mut v, "choice", dictula.choice_of(s.talk.wants()))
+        gap(mut v, "gap", 8.0)
+        for e in [("clock", "Hide for 1 hour", "hide"), ("power", "Turn off bubble", "off"), ("open", "Open Dictula", "open")] {
+            let pad = v.style(ui.Style { pad: around(8.0, 0.0, 8.0, 0.0), pressed_bg: .Some(rgb(RAISED)), radius: 8.0 })
+            let st = v.style(type_of(s, 15.0, ui.FACE_MEDIUM, INK))
+            v.row(e.2, ui.Box { min_h: 48.0, align: .Center, gap: 12.0, style: pad }) { mut v =>
+                v.on_click(.Act(e.2.clone()))
+                glyph(mut v, "icon", e.0, 20.0, QUIET)
+                v.text("text", e.1, st)
+            }
+        }
+    }
+}

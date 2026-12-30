@@ -5,6 +5,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import java.io.File;
@@ -25,6 +27,7 @@ final class Core {
     static native int note(long app, long id, ByteBuffer out);
     static native void keep(long app, byte[] text, int lang, long now, boolean again);
     static native int settings(long app);
+    static native int screen(long app);
     static native long load(byte[] dir);
     static native long begin(long models, int lang, boolean onPause);
     static native int feed(long dictation, float[] pcm, int n);
@@ -39,6 +42,10 @@ final class Core {
     /** Goes up when a model file changes, so that a phone unpacks it again. */
     private static final String MODELS_VERSION = "models-1";
 
+    /** Two of the numbers that {@link #screen()} answers with, which are those of `dictula.Screen`. */
+    static final int MIC = 1, TRIGGERS = 2;
+
+    static final Handler main = new Handler(Looper.getMainLooper());
     static Context context;
     static long app;
     private static long models;
@@ -63,7 +70,12 @@ final class Core {
     static String note(long id) { return text(out, note(app, id, out)); }
     static void keep(String text, int lang, boolean again) { keep(app, utf8(text), lang, System.currentTimeMillis(), again); }
 
-    // The packed settings, as `dictula.host.settings` writes them.
+    static int screen() { return screen(app); }
+
+    static int dp(float x) { return Math.round(x * context.getResources().getDisplayMetrics().density); }
+
+    // The packed settings, as `dictula.Settings.packed` writes them.
+    static int settings() { return settings(app); }
     static int lang() { return settings(app) & 3; }
     static int size() { return settings(app) >> 2 & 3; }
     static boolean onPause() { return (settings(app) & 16) != 0; }
@@ -103,7 +115,7 @@ final class Core {
         if (sounds()) {
             ToneGenerator tone = new ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60);
             tone.startTone(done ? ToneGenerator.TONE_PROP_ACK : ToneGenerator.TONE_PROP_BEEP, 150);
-            Ui.main.postDelayed(tone::release, 400);
+            main.postDelayed(tone::release, 400);
         }
     }
 }

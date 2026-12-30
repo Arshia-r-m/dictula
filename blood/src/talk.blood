@@ -1,0 +1,94 @@
+namespace dictula
+
+/// What Android tells the bubble, the window beside it and the sheet: how far the recording is, and what is around them.
+@derive(std.Json)
+pub struct Talk {
+    /// As in `Facts`: 0 none, 1 listening, 2 working, 3 done, 4 nothing heard, 5 no microphone.
+    pub state: u32 = 0
+    /// The packed settings, see `Settings.packed`.
+    pub settings: u32 = 0
+    pub text: str = ""
+    pub lang: u32 = 0
+    /// How long the text took, in milliseconds.
+    pub took: i64 = 0
+    /// Reading it as the other language gave nothing.
+    pub only: bool = false
+    /// The working has taken so long that it is worth saying.
+    pub slow: bool = false
+    /// The bubble was held, and its menu is open.
+    pub menu: bool = false
+    /// The bubble is being dragged.
+    pub drag: bool = false
+    /// Nobody has touched the bubble for a while.
+    pub resting: bool = false
+    /// The bubble is on the left side of the screen.
+    pub left: bool = false
+    /// How much of the screen is free from the bubble's foot up, in dp.
+    pub room: f32 = 0.0
+    /// The sheet: the text is being edited.
+    pub edit: bool = false
+    /// The sheet: Android covers the foot of the screen with its own preview of what was copied.
+    pub lift: bool = false
+}
+
+/// What the window beside the bubble holds.
+@derive(Eq)
+pub enum Says {
+    Nothing
+    /// The clock and the voice, under a hint if there is room.
+    Pill { hint: str }
+    Words { warn: bool, text: str, button: str, act: str }
+    Card
+    Menu
+    /// Where the bubble can be dropped to hide it.
+    Target
+}
+
+/// How tall the bubble is, in dp.
+pub fn Talk.tall(t: Talk) -> f32 {
+    match (t.settings >> 2) & 3 { 0 => 48.0, 1 => 56.0, _ => 64.0 }
+}
+
+/// The language that was asked for; 0 is whichever is heard.
+pub fn Talk.wants(t: Talk) -> u32 { t.settings & 3 }
+pub fn Talk.on_pause(t: Talk) -> bool { (t.settings & 16) != 0 }
+
+pub fn Talk.says(t: Talk) -> Says {
+    if t.drag { return .Target }
+    if t.menu { return .Menu }
+    match t.state {
+        1 => .Pill { hint: if t.room < t.tall() + 60.0 { "" } else if t.on_pause() { "Listening. Stops when you pause." } else { "Listening. Tap to stop." } }
+        // reading it again: its card stays until the new text is there
+        2 => if !t.text.is_empty() { .Card } else if t.slow { .Words { warn: false, text: "Transcribing…", button: "", act: "close" } } else { .Nothing }
+        3 => .Card
+        4 => .Words { warn: false, text: "Didn't catch that", button: "Retry", act: "again" }
+        5 => .Words { warn: true, text: "Microphone is off", button: "Fix", act: "fix" }
+        _ => .Nothing
+    }
+}
+
+/// What a screen reader calls the bubble.
+pub fn Talk.bubble(t: Talk) -> str {
+    match t.state {
+        1 => "Listening. Tap to stop and copy."
+        2 => "Transcribing. Tap to cancel."
+        3 => "Copied. Tap to dictate again."
+        4 => "Didn't catch that. Tap to retry."
+        5 => "Microphone is off. Tap to fix."
+        _ => "Dictate"
+    }
+}
+
+pub fn language(lang: u32) -> str { if lang == 2 { "Persian" } else { "English" } }
+
+/// The button that reads the recording as the other language, or says that it held none of it.
+pub fn Talk.redo(t: Talk) -> str {
+    let other = language(3 - t.lang)
+    if t.only { "No $other heard" } else { "Redo as $other" }
+}
+
+/// Minutes and seconds.
+pub fn length(ms: u64) -> str {
+    let s = (ms / 1000).to_i64()
+    "${s / 60}:${two(s % 60)}"
+}

@@ -1,0 +1,12 @@
+/// Everything the app shows, drawn with Blood's UI library. Nothing in here knows about Java or C, so its tests run on any computer.
+Package {
+    name: "dictula.ui"
+    src: "src"
+    caps: [.Stdio, .Fs, .Env]
+    deps: [
+        Dep { name: "dictula", allow_ffi: true, caps: [.Stdio, .Fs, .Env] },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+        Dep { name: "motion", source: .Blood },
+    ]
+}

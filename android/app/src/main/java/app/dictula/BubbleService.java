@@ -9,7 +9,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
-import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.graphics.PixelFormat;
@@ -19,28 +18,30 @@ import android.os.IBinder;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowMetrics;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 /**
- * The bubble over other apps. Android keeps the microphone open to it only if it was started while the app was on screen.
- * The bubble has a window of its own that keeps its size and place, because Android slides a window that changes either.
- * What it has to say opens in a second window beside or above it, which is a new one each time.
+ * The bubble over other apps, which `bubble.blood` draws. Android keeps the microphone open to it only if it was started while the app
+ * was on screen. The bubble has a window of its own that keeps its size and place, because Android slides a window that changes either.
+ * What it has to say is in a second window beside or above it, which is kept and only shown when there is something to say.
  */
 public final class BubbleService extends Service {
     private static final String DICTATE = "dictate", STOP = "stop", SHOW = "show", OFF = "off", CHANNEL = "bubble";
     private static final long HOUR = 3_600_000;
     private static final long STAYS = 5000;
-    private static final int UNDER = 14; // dp under the bubble in its window
+    /** Room for the shadow around the bubble in its window, in dp. `bubble.blood` leaves the same. */
+    private static final int BESIDE = 8, OVER = 10, UNDER = 14;
+
+    /** Where the second window is: away, beside the bubble, above it, or at the foot of the screen for the bubble to be dropped on. */
+    private enum Place { NOWHERE, SIDE, ABOVE, FOOT }
 
     static boolean running;
     private static boolean covered;
@@ -49,18 +50,15 @@ public final class BubbleService extends Service {
     static Runnable watcher = () -> {};
 
     private WindowManager windows;
-    private WindowManager.LayoutParams place;
-    private FrameLayout root;
-    private ImageView bubble;
-    private Runnable tapped = () -> {};
-    private View more;
-    private View dropTarget;
+    private WindowManager.LayoutParams place, over;
+    private Stage bubble, says;
     private Recorder recorder;
-    private boolean menu, hidden, left;
+    private boolean menu, hidden, left, drag, resting, late;
     private int up; // from the bottom of the screen
-    private final Runnable fade = () -> { if (idle() && Core.fades()) root.animate().alpha(0.5f).setDuration(300); };
+    private int wide = 320, high = 200; // of the second window in dp, until Blood says how large it has to be
+    private final Runnable fade = () -> { if (idle() && Core.fades()) { resting = true; draw(bubble, Stage.BUBBLE); } };
     private final Runnable rest = this::rest;
-    private final Runnable slow = () -> beside(words(0, "Transcribing…", null, this::rest));
+    private final Runnable slow = () -> { late = true; say(); };
     private final Runnable show = () -> { hidden = false; draw(); };
 
     static void start(Context c) { c.startForegroundService(new Intent(c, BubbleService.class)); }
@@ -80,7 +78,7 @@ public final class BubbleService extends Service {
         windows = getSystemService(WindowManager.class);
         SharedPreferences p = getSharedPreferences("bubble", 0);
         left = p.getBoolean("left", false);
-        up = p.getInt("up", Ui.dp(320));
+        up = p.getInt("up", Core.dp(320));
         NotificationChannel channel = new NotificationChannel(CHANNEL, "Bubble", NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -88,7 +86,7 @@ public final class BubbleService extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? null : intent.getAction();
-        if (root == null) {
+        if (bubble == null) {
             try {
                 startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
                 if (!Settings.canDrawOverlays(this)) throw new SecurityException("no overlay permission");
@@ -103,38 +101,47 @@ public final class BubbleService extends Service {
             watcher.run();
         }
         if (OFF.equals(action)) turnOff();
-        else if (SHOW.equals(action)) { Ui.main.removeCallbacks(show); show.run(); }
+        else if (SHOW.equals(action)) { Core.main.removeCallbacks(show); show.run(); }
         else if (STOP.equals(action)) { if (recorder != null) recorder.stop(); }
         else if (DICTATE.equals(action)) { hidden = false; dictate(); }
         return START_NOT_STICKY;
     }
 
     private void addBubble() {
-        root = new FrameLayout(this);
-        root.setClipToPadding(false);
-        root.setPadding(Ui.dp(8), Ui.dp(10), Ui.dp(8), Ui.dp(UNDER)); // room for the shadows
-        bubble = new ImageView(this);
-        bubble.setElevation(Ui.dp(6));
-        draggable(bubble);
-        root.addView(bubble);
-        place = window(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
-        place.setTitle("Dictula bubble");
-        fill();
+        bubble = new Stage(this, true, this::act);
+        bubble.view.setOnTouchListener(new Finger());
+        place = window("Dictula bubble");
+        over = window("Dictula says");
+        says = new Stage(this, true, this::act);
+        says.view.setVisibility(View.GONE);
+        says.view.setOnTouchListener((v, e) -> {
+            if (e.getAction() != MotionEvent.ACTION_OUTSIDE) return false;
+            if (menu) { menu = false; draw(); }
+            return true;
+        });
         settle();
-        windows.addView(root, place);
-        Ui.main.postDelayed(fade, 3000);
+        windows.addView(bubble.view, place);
+        windows.addView(says.view, over);
+        draw();
     }
 
-    private static WindowManager.LayoutParams window(int flags) {
-        return new WindowManager.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT);
+    private static WindowManager.LayoutParams window(String title) {
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT);
+        p.setTitle(title);
+        if (Build.VERSION.SDK_INT >= 34) p.setCanPlayMoveAnimation(false);
+        return p;
     }
 
     private void settle() {
+        place.width = tall() + Core.dp(2 * BESIDE);
+        place.height = tall() + Core.dp(OVER + UNDER);
         place.gravity = Gravity.BOTTOM | (left ? Gravity.LEFT : Gravity.RIGHT);
         place.x = 0;
-        place.y = Math.max(0, Math.min(up, room() - tall() - Ui.dp(10 + UNDER)));
+        place.y = Math.max(0, Math.min(up, room() - place.height));
     }
+
+    private int tall() { return Core.dp(new int[] {48, 56, 64}[Math.min(2, Core.size())]); }
 
     /** How tall the part of the screen is that Android lets the bubble use. */
     private int room() {
@@ -146,22 +153,21 @@ public final class BubbleService extends Service {
 
     @Override public void onConfigurationChanged(Configuration c) {
         super.onConfigurationChanged(c);
-        if (root == null) return;
-        settle();
-        draw();
+        if (bubble != null) draw();
     }
 
-    private boolean idle() { return recorder == null && !menu; }
+    private boolean idle() { return recorder == null && !menu && !drag; }
 
     private void dictate() {
         menu = false;
-        Ui.main.removeCallbacks(rest);
+        Core.main.removeCallbacks(rest);
         recorder = Recorder.start(this::draw);
         draw();
+        if (recorder != null) says.follow(recorder);
     }
 
     private void rest() {
-        Ui.main.removeCallbacks(rest);
+        Core.main.removeCallbacks(rest);
         Recorder r = recorder;
         recorder = null;
         if (r != null) r.cancel();
@@ -169,242 +175,118 @@ public final class BubbleService extends Service {
     }
 
     private void draw() {
-        if (root == null) return;
+        if (bubble == null) return;
         if (recorder != null && recorder.state == Recorder.State.GONE) recorder = null;
-        boolean away = hidden || covered;
-        if (away) say(null, 0, 0);
-        root.setVisibility(away ? View.GONE : View.VISIBLE);
-        fill();
-        root.animate().cancel();
-        root.setAlpha(1);
-        windows.updateViewLayout(root, place);
-        Ui.main.removeCallbacks(fade);
-        Ui.main.removeCallbacks(rest);
-        if (idle()) Ui.main.postDelayed(fade, 3000);
-        else if (recorder != null && recorder.state != Recorder.State.LISTENING && recorder.state != Recorder.State.WORKING) Ui.main.postDelayed(rest, STAYS);
+        for (Runnable r : new Runnable[] {fade, rest, slow}) Core.main.removeCallbacks(r);
+        resting = late = false;
+        if (!drag) settle();
+        bubble.view.setVisibility(hidden || covered ? View.GONE : View.VISIBLE);
+        windows.updateViewLayout(bubble.view, place);
+        draw(bubble, Stage.BUBBLE);
+        say();
+        if (idle()) Core.main.postDelayed(fade, 3000);
+        else if (recorder != null && recorder.state == Recorder.State.WORKING) Core.main.postDelayed(slow, 400); // mostly done by then, and words that only flash are noise
+        else if (recorder != null && recorder.state != Recorder.State.LISTENING) Core.main.postDelayed(rest, STAYS);
         getSystemService(NotificationManager.class).notify(1, notification());
     }
 
-    // What the bubble looks like now.
-
-    private void fill() {
-        Ui.main.removeCallbacks(slow);
-        Recorder r = recorder;
-        if (menu || r == null) {
-            look(false, "Dictate", this::dictate);
-            if (menu) above(menuCard()); else say(null, 0, 0);
-            return;
+    private void draw(Stage on, int kind) {
+        try {
+            JSONObject talk = Stage.talk(recorder).put("menu", menu).put("drag", drag).put("resting", resting).put("slow", late)
+                    .put("left", left).put("room", (room() - place.y) / getResources().getDisplayMetrics().density);
+            on.show(kind, talk.toString());
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
         }
-        switch (r.state) {
-            case LISTENING: {
-                look(true, "Listening. Tap to stop and copy.", r::stop);
-                LinearLayout pill = pill(r::stop);
-                pill.addView(Ui.dot(this, Ui.RED));
-                TextView clock = Ui.clock(this, r, 14, Ui.RED);
-                clock.setPadding(Ui.dp(10), 0, Ui.dp(10), 0);
-                pill.addView(clock);
-                pill.addView(new Ui.Scope(this, r, 16));
-                LinearLayout both = Ui.column(this);
-                both.setGravity(left ? Gravity.LEFT : Gravity.RIGHT);
-                both.setClipChildren(false);
-                TextView hint = Ui.text(this, Core.onPause() ? "Listening. Stops when you pause." : "Listening. Tap to stop.", 12, Ui.QUIET, 400);
-                hint.setPadding(Ui.dp(10), Ui.dp(7), Ui.dp(10), Ui.dp(7));
-                hint.setBackground(Ui.outlined(Ui.DEEP, 10, Ui.EDGE));
-                LinearLayout.LayoutParams over = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                over.bottomMargin = Ui.dp(8);
-                both.addView(hint, over);
-                both.addView(pill);
-                both.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-                if (place.y + both.getMeasuredHeight() + Ui.dp(8 + UNDER) > room()) hint.setVisibility(View.GONE); // it would push the pill down
-                beside(both);
+    }
+
+    private Place where() {
+        if (drag) return Place.FOOT;
+        if (hidden || covered) return Place.NOWHERE;
+        if (menu) return Place.ABOVE;
+        if (recorder == null) return Place.NOWHERE;
+        switch (recorder.state) {
+            case DONE: return Place.ABOVE;
+            case WORKING: return !recorder.text.isEmpty() ? Place.ABOVE : late ? Place.SIDE : Place.NOWHERE;
+            default: return Place.SIDE;
+        }
+    }
+
+    /** Puts the second window where it belongs, at the size that what is in it needs. */
+    private void say() {
+        Place at = where();
+        if (at == Place.NOWHERE) { says.view.setVisibility(View.GONE); return; }
+        over.width = Core.dp(wide);
+        over.height = Core.dp(high);
+        over.flags = over.flags & ~(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
+                | (at == Place.FOOT ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : menu ? WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH : 0);
+        over.gravity = at == Place.FOOT ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL : place.gravity;
+        over.x = at == Place.SIDE ? Core.dp(BESIDE) + tall() : 0;
+        over.y = at == Place.FOOT ? Core.dp(48) : place.y;
+        if (at == Place.ABOVE) {
+            over.y += Core.dp(BESIDE) + tall();
+            if (over.y + over.height > room()) over.y = Math.max(0, place.y + Core.dp(UNDER) - over.height); // under it when the top is near
+        }
+        draw(says, Stage.SAYS);
+        says.view.setVisibility(View.VISIBLE);
+        windows.updateViewLayout(says.view, over);
+    }
+
+    /** What was tapped in either window, or how large the second one has to be. */
+    private void act(String act) {
+        Recorder r = recorder;
+        switch (act) {
+            case "tap": tapped(); break;
+            case "hold": hold(); break;
+            case "stop": if (r != null) r.stop(); break;
+            case "again": dictate(); break;
+            case "close": rest(); break;
+            case "redo": if (r != null) r.redo(3 - r.lang); break;
+            case "edit":
+                if (r != null) startActivity(SheetActivity.edit(this, r.text, r.lang));
+                rest();
                 break;
-            }
-            case WORKING:
-                look(false, "Transcribing. Tap to cancel.", this::rest);
-                if (!r.text.isEmpty()) break; // reading it again: its card stays until the new text is there
-                say(null, 0, 0);
-                Ui.main.postDelayed(slow, 400); // it is mostly done by then, and words that only flash are noise
-                break;
-            case DONE:
-                look(false, "Copied. Tap to dictate again.", this::dictate);
-                above(resultCard(r));
-                break;
-            case NOTHING:
-                look(false, "Didn't catch that. Tap to retry.", this::dictate);
-                beside(words(0, "Didn't catch that", "Retry", this::dictate));
+            case "hide": hide(); break;
+            case "off": turnOff(); break;
+            case "fix":
+            case "open":
+                menu = false;
+                rest();
+                startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 break;
             default:
-                Runnable fix = () -> {
-                    rest();
-                    startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                };
-                look(false, "Microphone is off. Tap to fix.", fix);
-                beside(words(Ui.ORANGE, "Microphone is off", "Fix", fix));
+                if (act.startsWith("fit:")) {
+                    String[] size = act.split(":");
+                    wide = Integer.parseInt(size[1]);
+                    high = Integer.parseInt(size[2]);
+                    say();
+                } else if (act.startsWith("lang")) {
+                    Core.tap(act, "{}");
+                    menu = false;
+                    draw();
+                }
         }
     }
 
-    private void look(boolean recording, String says, Runnable does) {
-        int size = tall(), round = 14 * size / Ui.dp(48), wide = size * (recording ? 14 : 8) / 48;
-        bubble.setLayoutParams(new FrameLayout.LayoutParams(size, size));
-        bubble.setPadding(wide, wide, wide, wide);
-        bubble.setImageResource(recording ? R.drawable.ic_stop : R.drawable.fangs_dots);
-        bubble.setImageTintList(recording ? ColorStateList.valueOf(Ui.DEEP) : null); // the fangs have their own colours
-        bubble.setBackground(recording ? Ui.shape(Ui.INK, round) : Ui.outlined(Ui.DEEP, round, Ui.EDGE));
-        bubble.setContentDescription(says);
-        tapped = does;
+    private void tapped() {
+        Recorder.State now = recorder == null ? null : recorder.state;
+        if (now == Recorder.State.LISTENING) act("stop");
+        else if (now == Recorder.State.WORKING) act("close");
+        else if (now == Recorder.State.BLOCKED) act("fix");
+        else dictate();
     }
 
-    private void beside(View v) { say(v, Ui.dp(8) + tall(), -1); }
-    private void above(View v) { say(v, 0, Ui.dp(UNDER) + tall()); }
-
-    /** Shows this in the second window in place of what was there: `x` from the bubble's side, and `over` its bottom, or level with it at -1. */
-    private void say(View v, int x, int over) {
-        View old = more;
-        more = null;
-        if (v != null && !hidden && !covered) {
-            FrameLayout f = new FrameLayout(this);
-            f.setClipToPadding(false);
-            f.setPadding(Ui.dp(8), Ui.dp(8), Ui.dp(8), Ui.dp(over < 0 ? UNDER : 8));
-            f.addView(v);
-            WindowManager.LayoutParams p = window(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | (menu ? WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH : 0));
-            p.setTitle("Dictula says");
-            p.gravity = place.gravity;
-            p.x = x;
-            p.y = place.y;
-            if (over >= 0) {
-                f.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-                p.y += over;
-                if (p.y + f.getMeasuredHeight() > room()) p.y = Math.max(0, place.y + Ui.dp(UNDER) - f.getMeasuredHeight()); // under it when the top is near
-            }
-            f.setOnTouchListener((w, e) -> {
-                if (e.getAction() == MotionEvent.ACTION_OUTSIDE && menu) { menu = false; draw(); }
-                return false;
-            });
-            f.setAlpha(0);
-            f.animate().alpha(1).setDuration(120);
-            windows.addView(f, p);
-            more = f;
-        }
-        if (old != null) windows.removeView(old);
-    }
-
-    private int tall() { return Ui.dp(new int[] {48, 56, 64}[Math.min(2, Core.size())]); }
-
-    private LinearLayout pill(Runnable does) {
-        LinearLayout l = Ui.line(this);
-        l.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tall()));
-        l.setPadding(Ui.dp(14), 0, Ui.dp(12), 0);
-        l.setBackground(Ui.outlined(Ui.DEEP, 14, Ui.EDGE));
-        l.setElevation(Ui.dp(6));
-        l.setOnClickListener(v -> does.run());
-        return l;
-    }
-
-    private View words(int dot, String says, String button, Runnable does) {
-        LinearLayout l = pill(does);
-        if (dot != 0) {
-            View d = Ui.dot(this, dot);
-            ((LinearLayout.LayoutParams) d.getLayoutParams()).rightMargin = Ui.dp(10);
-            l.addView(d);
-        }
-        l.addView(Ui.text(this, says, 14, Ui.INK, 600));
-        if (button == null) return l;
-        l.setPadding(Ui.dp(14), 0, Ui.dp(4), 0);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, tall() - Ui.dp(8));
-        p.leftMargin = Ui.dp(12);
-        TextView b = Ui.button(this, button, Ui.RAISED, Ui.INK, 40, 10, does);
-        l.addView(b, p);
-        return l;
-    }
-
-    private LinearLayout card(float width) {
-        LinearLayout c = Ui.column(this);
-        c.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(width), ViewGroup.LayoutParams.WRAP_CONTENT));
-        c.setBackground(Ui.outlined(Ui.DEEP, 14, Ui.EDGE));
-        c.setElevation(Ui.dp(6));
-        return c;
-    }
-
-    private View resultCard(Recorder r) {
-        LinearLayout c = card(304);
-        c.setPadding(Ui.dp(6), Ui.dp(6), Ui.dp(6), Ui.dp(6));
-        LinearLayout top = Ui.line(this);
-        top.setPadding(Ui.dp(10), 0, 0, 0);
-        top.addView(Ui.icon(this, R.drawable.ic_check, Ui.GREEN, 16));
-        TextView copied = Ui.text(this, "Copied", 14, Ui.INK, 600);
-        copied.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
-        copied.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        top.addView(copied);
-        top.addView(Ui.tag(this, Ui.tag(r.text, r.lang)));
-        TextView took = Ui.mono(this, r.took + " ms", 11, Ui.QUIET);
-        took.setPadding(Ui.dp(8), 0, 0, 0);
-        top.addView(took, Ui.rest());
-        top.addView(new Ui.Ring(this, STAYS, "Close", this::rest));
-        c.addView(top);
-        TextView said = Ui.said(this, r.text, r.lang, 16);
-        said.setMaxLines(4);
-        said.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        said.setPadding(Ui.dp(10), Ui.dp(2), Ui.dp(10), Ui.dp(12));
-        c.addView(said, Ui.wide(0));
-        LinearLayout buttons = Ui.line(this);
-        buttons.addView(redo(this, r, 44, 8), Ui.rest());
-        LinearLayout.LayoutParams p = Ui.rest();
-        p.leftMargin = Ui.dp(6);
-        buttons.addView(Ui.button(this, "Edit", Ui.RAISED, Ui.INK, 44, 8, () -> {
-            startActivity(SheetActivity.edit(this, r.text, r.lang));
-            rest();
-        }), p);
-        c.addView(buttons, Ui.wide(0));
-        return c;
-    }
-
-    /** Reads the recording as the other language, or says that it held none of it. */
-    static View redo(Context c, Recorder r, float height, float radius) {
-        TextView b = Ui.button(c, r.only ? "No " + Ui.name(3 - r.lang) + " heard" : Ui.other(r.lang), Ui.RAISED, r.only ? Ui.QUIET : Ui.INK, height, radius, () -> r.redo(3 - r.lang));
-        b.setEnabled(!r.only);
-        return b;
-    }
-
-    private View menuCard() {
-        LinearLayout c = card(260);
-        c.setPadding(Ui.dp(8), Ui.dp(12), Ui.dp(8), Ui.dp(8));
-        TextView label = Ui.text(this, "Language", 13, Ui.INK, 600);
-        label.setPadding(Ui.dp(8), 0, 0, Ui.dp(8));
-        c.addView(label);
-        int now = Core.lang();
-        c.addView(MainActivity.choice(this, new String[] {"Auto", "فارسی", "English"}, now == 0 ? 0 : now == 2 ? 1 : 2, i -> {
-            Core.tap("lang" + i, "{}");
-            menu = false;
-            draw();
-        }), Ui.wide(0));
-        c.addView(entry(R.drawable.ic_clock, "Hide for 1 hour", this::hide), Ui.wide(8));
-        c.addView(entry(R.drawable.ic_power, "Turn off bubble", this::turnOff), Ui.wide(0));
-        c.addView(entry(R.drawable.ic_open, "Open Dictula", () -> {
-            menu = false;
-            draw();
-            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        }), Ui.wide(0));
-        return c;
-    }
-
-    private View entry(int icon, String says, Runnable does) {
-        LinearLayout l = Ui.line(this);
-        l.setMinimumHeight(Ui.dp(48));
-        l.setPadding(Ui.dp(8), 0, Ui.dp(8), 0);
-        l.setBackground(Ui.pressed(Ui.shape(Ui.DEEP, 8), 8));
-        l.addView(Ui.icon(this, icon, Ui.QUIET, 20));
-        TextView t = Ui.text(this, says, 15, Ui.INK, 500);
-        t.setPadding(Ui.dp(12), 0, 0, 0);
-        l.addView(t);
-        l.setOnClickListener(v -> does.run());
-        return l;
+    private void hold() {
+        if (recorder != null) return;
+        menu = !menu;
+        draw();
     }
 
     private void hide() {
         menu = false;
         hidden = true;
-        Ui.main.removeCallbacks(show);
-        Ui.main.postDelayed(show, HOUR);
+        Core.main.removeCallbacks(show);
+        Core.main.postDelayed(show, HOUR);
         rest();
     }
 
@@ -413,98 +295,81 @@ public final class BubbleService extends Service {
         stopSelf();
     }
 
-    /** A tap does it, holding still opens the menu, and moving drags the bubble to a side or onto the target that hides it. */
-    private void draggable(View v) {
-        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
-        float[] from = new float[2];
-        int[] was = new int[2];
-        boolean[] moved = {false}, held = {false};
-        Runnable hold = () -> {
+    /**
+     * A tap does it, holding still opens the menu, and moving drags the bubble to a side or onto the target that hides it.
+     * This is Java's because the window moves under the finger, so only the place on the screen can be trusted.
+     */
+    private final class Finger implements View.OnTouchListener {
+        private final int slop = ViewConfiguration.get(BubbleService.this).getScaledTouchSlop();
+        private float fromX, fromY;
+        private int wasX, wasY;
+        private boolean held;
+        private final Runnable hold = () -> {
             if (recorder != null) return;
-            held[0] = true;
-            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            menu = !menu;
-            draw();
+            held = true;
+            bubble.view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            hold();
         };
-        v.setOnClickListener(x -> tapped.run());
-        v.setOnLongClickListener(x -> { hold.run(); return true; });
-        v.setOnTouchListener((x, e) -> {
+
+        @Override public boolean onTouch(View v, MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    from[0] = e.getRawX();
-                    from[1] = e.getRawY();
-                    was[0] = place.x;
-                    was[1] = place.y;
-                    moved[0] = held[0] = false;
-                    root.setAlpha(1);
-                    Ui.main.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
+                    fromX = e.getRawX();
+                    fromY = e.getRawY();
+                    wasX = place.x;
+                    wasY = place.y;
+                    held = false;
+                    if (resting) { resting = false; draw(bubble, Stage.BUBBLE); }
+                    Core.main.removeCallbacks(fade);
+                    Core.main.postDelayed(hold, ViewConfiguration.getLongPressTimeout());
                     return true;
                 case MotionEvent.ACTION_MOVE: {
-                    float dx = e.getRawX() - from[0], dy = e.getRawY() - from[1];
-                    if (!moved[0] && !held[0] && Math.hypot(dx, dy) > slop) {
-                        moved[0] = true;
-                        Ui.main.removeCallbacks(hold);
-                        say(null, 0, 0); // it comes back where the bubble is dropped
-                        showDropTarget();
+                    float dx = e.getRawX() - fromX, dy = e.getRawY() - fromY;
+                    if (!drag && !held && Math.hypot(dx, dy) > slop) {
+                        drag = true;
+                        Core.main.removeCallbacks(hold);
+                        say(); // what was said comes back where the bubble is dropped
                     }
-                    if (moved[0]) {
-                        place.x = was[0] + Math.round(left ? dx : -dx);
-                        place.y = Math.max(0, was[1] - Math.round(dy));
-                        windows.updateViewLayout(root, place);
+                    if (drag) {
+                        place.x = wasX + Math.round(left ? dx : -dx);
+                        place.y = Math.max(0, wasY - Math.round(dy));
+                        windows.updateViewLayout(v, place);
                     }
                     return true;
                 }
                 case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    Ui.main.removeCallbacks(hold);
-                    if (moved[0]) { moved[0] = false; drop(e.getRawX(), e.getRawY(), e.getActionMasked() == MotionEvent.ACTION_CANCEL); }
-                    else if (!held[0] && e.getActionMasked() == MotionEvent.ACTION_UP) x.performClick();
+                case MotionEvent.ACTION_CANCEL: {
+                    boolean cut = e.getActionMasked() == MotionEvent.ACTION_CANCEL;
+                    Core.main.removeCallbacks(hold);
+                    if (drag) drop(e.getRawX(), e.getRawY(), cut);
+                    else if (!held && !cut) tapped();
+                    else if (!held) draw();
                     return true;
+                }
                 default:
                     return true;
             }
-        });
-    }
-
-    private void showDropTarget() {
-        LinearLayout l = Ui.line(this);
-        l.setPadding(Ui.dp(20), Ui.dp(14), Ui.dp(24), Ui.dp(14));
-        l.setBackground(Ui.outlined(Ui.DEEP, 14, Ui.EDGE));
-        l.addView(Ui.icon(this, R.drawable.ic_close, Ui.INK, 18));
-        TextView t = Ui.text(this, "Drop to hide", 14, Ui.INK, 600);
-        t.setPadding(Ui.dp(10), 0, 0, 0);
-        l.addView(t);
-        WindowManager.LayoutParams p = new WindowManager.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT);
-        p.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        p.y = Ui.dp(48);
-        dropTarget = l;
-        windows.addView(l, p);
+        }
     }
 
     private void drop(float x, float y, boolean cut) {
-        if (dropTarget == null) return;
         int[] corner = new int[2];
-        dropTarget.getLocationOnScreen(corner);
-        int near = Ui.dp(24);
-        boolean onTarget = !cut && x > corner[0] - near && x < corner[0] + dropTarget.getWidth() + near && y > corner[1] - near;
-        windows.removeView(dropTarget);
-        dropTarget = null;
-        if (!onTarget) {
-            left = x < getResources().getDisplayMetrics().widthPixels / 2f;
-            up = place.y;
-            getSharedPreferences("bubble", 0).edit().putBoolean("left", left).putInt("up", up).apply();
-        }
-        settle();
-        if (onTarget) hide(); else draw();
+        says.view.getLocationOnScreen(corner);
+        int near = Core.dp(16);
+        boolean onTarget = !cut && x > corner[0] - near && x < corner[0] + says.view.getWidth() + near && y > corner[1] - near;
+        drag = false;
+        if (onTarget) { hide(); return; }
+        left = x < getResources().getDisplayMetrics().widthPixels / 2f;
+        up = place.y;
+        getSharedPreferences("bubble", 0).edit().putBoolean("left", left).putInt("up", up).apply();
+        draw();
     }
 
     // The notification that Android wants while the bubble is on.
 
     private Notification notification() {
         boolean listening = recorder != null && recorder.state == Recorder.State.LISTENING;
-        Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_fangs).setColor(Ui.DEEP).setOngoing(true)
+        Notification.Builder b = new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_fangs).setColor(getColor(R.color.deep)).setOngoing(true)
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
         if (listening) {
             b.setContentTitle("Listening").setUsesChronometer(true).setShowWhen(true)
@@ -524,13 +389,13 @@ public final class BubbleService extends Service {
     }
 
     @Override public void onDestroy() {
-        for (Runnable r : new Runnable[] {fade, rest, slow, show}) Ui.main.removeCallbacks(r);
+        for (Runnable r : new Runnable[] {fade, rest, slow, show}) Core.main.removeCallbacks(r);
         if (recorder != null) { Recorder r = recorder; recorder = null; r.cancel(); }
-        if (dropTarget != null) windows.removeView(dropTarget);
-        if (more != null) windows.removeView(more);
-        more = null;
-        if (root != null) windows.removeView(root);
-        root = null;
+        if (bubble != null) {
+            windows.removeView(says.view);
+            windows.removeView(bubble.view);
+        }
+        bubble = says = null;
         running = false;
         self = null;
         watcher.run();

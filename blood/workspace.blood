@@ -1,1 +1,2 @@
-Workspace { members: ["."] }
+/// `dictula` is the app without a screen, `dictula.ui` draws it, and `dictula.android` puts both into a phone.
+Workspace { members: [".", "ui", "android"] }

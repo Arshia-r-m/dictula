@@ -7,7 +7,7 @@ need_tinyasr
 
 vendor host
 models "$OUT/models"
-(cd "$ROOT/blood" && blood test && blood build dictula.try_file -o "$OUT/try_file")
+(cd "$ROOT/blood" && blood test dictula dictula.ui && blood build dictula.try_file -o "$OUT/try_file")
 
 # English clips are spoken by a macOS voice, which may not be shared, so each computer makes its own.
 "$ROOT/scripts/make-test-clips.sh" || true

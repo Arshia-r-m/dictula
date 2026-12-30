@@ -5,7 +5,7 @@ Package {
     src: "src"
     caps: [.Stdio, .Fs, .Env]
     ffi: .Some { value: Ffi {
-        symbols: ["dt_*", "dictula_*"]
-        common: Link { c_sources: ["native/speech.c", "native/bridge.c"], include_dirs: ["native", "vendor/include"], c_flags: ["-std=c23"], lib_dirs: ["vendor/lib"], libs: ["tinyasr"] }
+        symbols: ["dt_*"]
+        common: Link { c_sources: ["native/speech.c"], include_dirs: ["native", "vendor/include"], c_flags: ["-std=c23"], lib_dirs: ["vendor/lib"], libs: ["tinyasr"] }
     } }
 }

@@ -1,0 +1,77 @@
+/// The drawing, off screen: text is measured by a stand-in, so sizes are not a phone's but the layout is.
+namespace dictula.ui_tests
+
+/// Draws `m` in a window of this size, as often as it takes to come to rest.
+priv fn drawn(mut m: dictula.ui.Model, w: f32, h: f32) -> ui.android.Surface<dictula.ui.Msg> {
+    let s = ui.android.Surface.new<dictula.ui.Msg>(512, .Dark)
+    let shell = ui.FakeShell {}
+    s.inner.window.prefer(.Instant)
+    let size = ui.engine.HostEvent { kind: ui.engine.EV_RESIZE, mods: 0, a: (w * 16.0).to_i32(), b: (h * 16.0).to_i32(), t_ns: 1 }
+    ui.android.route(mut s.inner.window, mut m, size)
+    for _ in 0..4 {
+        s.inner.window.invalidate()
+        let _ = s.inner.window.step_with(m, mut shell, ui.OutlineText {}, dictula.ui.draw)
+    }
+    s
+}
+
+priv fn says(move talk: dictula.Talk) -> dictula.ui.Model { dictula.ui.Model { kind: .Says, talk } }
+priv fn card() -> dictula.Talk { dictula.Talk { state: 3, text: "Remind Sarah that the release moves to Thursday.", lang: 1, took: 200 } }
+
+test "the second window asks for the room it needs, however small it is" {
+    for w in [40.0f32, 141.0, 320.0] {
+        let m = says(card())
+        let s = drawn(mut m, w, 40.0)
+        assert m.measure(s.inner.window.rect_of(dictula.ui.fit()))
+        assert m.fits.w == 320.0 // the card and the space for its shadow
+        assert m.tell.len() == 1 && m.tell[0].starts_with("fit:320:")
+        assert !m.measure(s.inner.window.rect_of(dictula.ui.fit())) // asked for once
+    }
+}
+
+test "what is said stays on one line in a window that was made for something narrower" {
+    let m = says(dictula.Talk { state: 4 })
+    let s = drawn(mut m, 60.0, 60.0)
+    let r = s.inner.window.rect_of(dictula.ui.fit()) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert r.w > 150.0 && r.h == 48.0 + 22.0
+}
+
+test "the text field is where Android is told to look for it" {
+    let m = dictula.ui.Model { kind: .Sheet }
+    m.hear(dictula.Talk { edit: true, text: "hello" }, 1)
+    let s = drawn(mut m, 411.0, 914.0)
+    assert s.inner.window.rect_of(dictula.ui.field()) is .Some(_)
+}
+
+test "an edited text is handed over without the space around it" {
+    let m = dictula.ui.Model { kind: .Sheet }
+    m.hear(dictula.Talk { edit: true, text: " hello " }, 1)
+    let cmds = ui.Cmds.new<dictula.ui.Msg>()
+    dictula.ui.on(mut m, .Save, mut cmds)
+    assert m.tell == ["save:hello"]
+}
+
+test "an English sentence in a Persian note keeps its stop" {
+    assert dictula.ui.stops("سلام. See you.") == "سلام. See you.\u{200E}"
+    assert dictula.ui.latin("Hello, you…") && !dictula.ui.latin("سلام")
+}
+
+test "the voice runs in from the right, and adapts to how loud it is" {
+    let o = dictula.ui.Voice {}
+    assert o.arm(15, 16) == -1
+    o.hear(-20.0, 80)
+    assert o.arm(15, 16) == 2 && o.arm(14, 16) == -1
+    o.hear(-70.0, 160)
+    assert o.arm(15, 16) == -1 && o.arm(14, 16) == 2
+    assert o.ms == 160
+}
+
+test "the ring runs out after five seconds and starts again for a new text" {
+    let m = says(card())
+    m.now = 2_500_000_000
+    m.hear(card(), m.now) // told again, say because the bubble moved
+    assert m.left() == 0.5
+    m.hear(dictula.Talk { text: "Another.", ..card() }, 4_000_000_000)
+    m.now = 4_000_000_000
+    assert m.left() == 1.0
+}

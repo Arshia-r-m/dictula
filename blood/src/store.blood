@@ -22,6 +22,18 @@ pub struct Settings {
     pub history: bool
 }
 
+/// What Android itself obeys, in one number: language in bits 0-1, size in 2-3, then on_pause, vibrate, sound, fade, bubble, ready.
+pub fn Settings.packed(s: Settings) -> u32 {
+    let bits: u32 = s.lang | (s.size << 2)
+    if s.on_pause { bits |= 16 }
+    if s.vibrate { bits |= 32 }
+    if s.sound { bits |= 64 }
+    if s.fade { bits |= 128 }
+    if s.bubble { bits |= 256 }
+    if s.ready { bits |= 512 }
+    bits
+}
+
 @derive(std.Json)
 pub struct Saved {
     pub settings: Settings

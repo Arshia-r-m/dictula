@@ -103,17 +103,17 @@ final class Recorder {
                 if (phase == 0) phase = Core.feed(dictation, some, some.length);
                 if (phase != 0 && recording) {
                     Log.i("Dictula", "ended by itself: " + phase + " after " + (SystemClock.elapsedRealtime() - since) + " ms, " + heard.size() + " chunks behind");
-                    recording = false; Ui.main.post(this::working);
+                    recording = false; Core.main.post(this::working);
                 }
             }
             if (dropped) { end(); return; }
             String said = phase == 2 ? "" : finish(0);
             int as = Core.lang(dictation);
-            Ui.main.post(() -> ready(said, as, false));
+            Core.main.post(() -> ready(said, as, false));
         } catch (Exception e) {
             Log.e("Dictula", "speech", e);
             recording = false;
-            Ui.main.post(() -> settle(State.NOTHING));
+            Core.main.post(() -> settle(State.NOTHING));
         }
     }
 
@@ -145,7 +145,7 @@ final class Recorder {
         settle(State.WORKING);
         Core.speech.execute(() -> {
             String said = finish(as);
-            Ui.main.post(() -> ready(said, as, true));
+            Core.main.post(() -> ready(said, as, true));
         });
     }
 
@@ -188,10 +188,5 @@ final class Recorder {
     private void letFocusGo() {
         if (focus != null) Core.context.getSystemService(AudioManager.class).abandonAudioFocusRequest(focus);
         focus = null;
-    }
-
-    String clock() {
-        long s = (SystemClock.elapsedRealtime() - since) / 1000;
-        return s / 60 + ":" + (s % 60 < 10 ? "0" : "") + s % 60;
     }
 }

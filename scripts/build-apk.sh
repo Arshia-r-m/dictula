@@ -12,20 +12,20 @@ apk=$OUT/dictula.apk
 rm -rf "$work"
 mkdir -p "$work/apk/lib/$ANDROID_ABI" "$work/assets" "$work/classes" "$work/gen"
 
-# Blood: the app's logic and screens, as one shared library.
+# Blood: the app and everything it draws, as one shared library.
 trap 'vendor host' EXIT
 vendor android
-(cd "$ROOT/blood" && blood build dictula --emit cdylib --target "$BLOOD_ANDROID_TARGET" -o "$OUT/native/$ANDROID_ABI/libdictula.so") &
+(cd "$ROOT/blood" && blood build dictula.android --emit cdylib --target "$BLOOD_ANDROID_TARGET" -o "$OUT/native/$ANDROID_ABI/libdictula.so") &
 blood=$!
 
-# Assets: fonts, speech models, and the licences that have to travel with them.
+# Assets: fonts (not compressed, because Blood reads them in place), speech models, and the licences that have to travel with them.
 cp "$SRC"/assets/* "$work/assets/"
 models "$work/assets"
 cp "$TINYASR/LICENSE" "$work/assets/LICENSE-TinyASR.txt"
 
 # Java: the Android shell.
 "$BUILD_TOOLS/aapt2" compile --dir "$SRC/res" -o "$work/res.zip"
-"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$SRC/AndroidManifest.xml" --java "$work/gen" -A "$work/assets" \
+"$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$SRC/AndroidManifest.xml" --java "$work/gen" -A "$work/assets" -0 ttf \
     --min-sdk-version "$ANDROID_MIN_SDK" --target-sdk-version "$ANDROID_TARGET_SDK" \
     --version-code "$APP_VERSION_CODE" --version-name "$APP_VERSION_NAME" -o "$work/app.apk" "$work/res.zip"
 find "$SRC/java" "$work/gen" -name '*.java' > "$work/sources.txt"

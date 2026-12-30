@@ -1,0 +1,84 @@
+/// Dictated text. Android's own text views know how to set Persian; here it takes some care.
+namespace dictula.ui
+
+/// Nothing in it is written from right to left. In UTF-8 those letters start at U+0590, the byte D6.
+pub fn latin(text: str) -> bool {
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b >= 0xD6u8 && b <= 0xDFu8 { return false }
+    }
+    true
+}
+
+/// An English sentence inside a Persian note keeps its full stop at its own end: an invisible left-to-right mark after
+/// the stop ties it to the English words. A stop after a sentence with Persian in it is left alone.
+pub fn stops(text: str) -> str {
+    let out = ""
+    let part = ""
+    for w in text.split(" ") {
+        part = if part.is_empty() { w.clone() } else { "$part $w" }
+        if w.ends_with(".") || w.ends_with("!") || w.ends_with("?") {
+            let own = if latin(part) { "$part\u{200E}" } else { part.clone() }
+            out = if out.is_empty() { own } else { "$out $own" }
+            part = ""
+        }
+    }
+    if part.is_empty() { out } else if out.is_empty() { part } else { "$out $part" }
+}
+
+/// Blood hands Android one line of a paragraph at a time, and Android takes a line's direction from its first letter,
+/// so a Persian line that starts with an English word comes out in English order. This breaks the lines itself and
+/// starts each with an invisible right-to-left mark. It also stops at `most` lines with "…", which `View.text` can't.
+fn lines(mut v: ui.View<Msg>, text: str, font: ui.Font, width: f32, most: u64, fa: bool) -> Vec<str> {
+    let mark = if fa { "\u{200F}" } else { "" }
+    let whole = if fa { stops(text) } else { text.clone() }
+    // Widths come from Android a frame late and only a few rounds are waited for, so every word is asked for at once.
+    let gap = v.measure_text("a a", font) - v.measure_text("aa", font)
+    let dots = v.measure_text("…", font)
+    let out: Vec<str> = []
+    let line = ""
+    let long: f32 = 0.0
+    let full = false
+    for w in whole.split(" ") {
+        if full { break }
+        let wide = v.measure_text(w, font)
+        let last = out.len() + 1 == most
+        if !line.is_empty() && long + gap + wide + (if last { dots } else { 0.0 }) > width {
+            if last { out.push("$mark$line…"); full = true; continue }
+            out.push("$mark$line")
+            line = w.clone()
+            long = wide
+        } else {
+            long = if line.is_empty() { wide } else { long + gap + wide }
+            line = if line.is_empty() { w.clone() } else { "$line $w" }
+        }
+    }
+    if !full { out.push("$mark$line") }
+    out
+}
+
+/// What was dictated, from the side its language starts on, in at most `most` lines. A screen reader reads it as one text.
+fn said(s: Model, mut v: ui.View<Msg>, key: str, text: str, lang: u32, size: f32, width: f32, most: u64) {
+    let fa = lang == 2
+    let look = type_of(s, size, if fa || !latin(text) { FA } else { ui.FACE_REGULAR }, INK)
+    let set = lines(mut v, text, look.font, width, most, fa)
+    let st = v.style(look)
+    let side = v.style(ui.Style { direction: if fa { .RightToLeft } else { .LeftToRight } })
+    v.col(key, ui.Box { gap: if fa { size * 0.14 } else { 0.0 }, style: side }) { mut v =>
+        v.describe_label(text)
+        for k in 0..set.len() {
+            v.text_box("line$k", set[k], .Fill, .Hug, st)
+            v.decorative()
+        }
+    }
+}
+
+/// A word that may be Persian next to English ones, each in the font that has its letters, in the order they are written.
+fn mixed(s: Model, mut v: ui.View<Msg>, text: str, size: f32, ink: u32) {
+    let i: u64 = 0
+    for w in text.split(" ") {
+        let st = v.style(type_of(s, size, face_for(w, ui.FACE_REGULAR), ink))
+        v.text("w$i", w, st)
+        i += 1
+    }
+}

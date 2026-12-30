@@ -1,0 +1,29 @@
+/// `libdictula.so`: the app and its views behind the functions that Java and Blood's Android host call.
+/// `host/` is Blood's own, copied unchanged because a package may not name C files outside itself; host/README.md has the details.
+Package {
+    name: "dictula.android"
+    src: "src"
+    caps: [.Stdio, .Fs, .Env]
+    deps: [
+        Dep { name: "dictula", allow_ffi: true, caps: [.Stdio, .Fs, .Env] },
+        Dep { name: "dictula.ui", allow_ffi: true, caps: [.Stdio, .Fs, .Env] },
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+    ]
+    ffi: .Some { value: Ffi {
+        symbols: ["dictula_*", "blood_android_open", "blood_android_close", "blood_android_event", "blood_android_snapshot", "blood_android_reader", "blood_android_editor"]
+        common: Link {
+            c_sources: [
+                "native/bridge.c",
+                "host/android/host/native_activity.c",
+                "host/android/host/vulkan_android.c",
+                "host/android/host/vulkan_text_android.c",
+                "host/android/host/text_android.c",
+                "host/android/host/text_atlas_android.c",
+            ]
+            include_dirs: ["host/android"]
+            c_flags: ["-std=c23", "-DBLOOD_ANDROID_VIEW"]
+            libs: ["android", "log", "m", "dl"]
+        }
+    } }
+}

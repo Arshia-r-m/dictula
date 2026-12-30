@@ -1,0 +1,316 @@
+/// The app's screens: each part that `dictula.page` lists, one under the other.
+namespace dictula.ui
+
+/// The space over a part.
+fn space_over(part: dictula.Part, before: Option<dictula.Part>) -> f32 {
+    match part {
+        .Grow | .Brand(_) | .Top { .. } | .Back { .. } | .Step { .. } => 0.0
+        .Quiet { .. } | .Status { .. } => 4.0
+        .Empty(_) | .Choice { .. } => 8.0
+        .Body(_) | .More { .. } | .Foot { .. } => 10.0
+        .Title(_) | .Lead(_) | .Note(_) => 12.0
+        .Primary { .. } | .Record { .. } => 16.0
+        .Badge(_) | .Hero(_) | .Chips(_) => 20.0
+        .Fangs | .Label(_) | .Result { .. } | .Mic { .. } => 24.0
+        .Card(_) => match before {
+            .Some(.Body(_)) => 20.0
+            .Some(.Record { .. }) | .Some(.Primary { .. }) => 16.0
+            .Some(.Label(_)) => 8.0
+            _ => 10.0
+        }
+    }
+}
+
+fn draw_page(s: Model, mut v: ui.View<Msg>) {
+    let root = v.style(ui.Style { bg: .Some(rgb(PAGE)) })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        v.rect("clock", ui.Box { w: .Fill, h: .Fixed(s.edges.top) }) // the page scrolls under this, not behind the phone's clock
+        // Each screen scrolls by itself, so a new one starts at its top.
+        v.scroll("scroll-${s.page.screen}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let pad = v.style(ui.Style { pad: around(20.0 + s.edges.left, 8.0, 20.0 + s.edges.right, 20.0 + s.edges.bottom) })
+            v.col("page", ui.Box { min_h: v.vp().h - s.edges.top, align: .Center, style: pad }) { mut v =>
+                for i in 0..s.page.parts.len() {
+                    gap(mut v, "g$i", space_over(s.page.parts[i], if i > 0 { .Some(s.page.parts[i - 1].clone()) } else { .None }))
+                    draw_part(s, mut v, "p$i", s.page.parts[i])
+                }
+            }
+        }
+    }
+}
+
+/// How wide a page's content is.
+fn room(s: Model, v: ui.View<Msg>) -> f32 { v.vp().w - 40.0 - s.edges.left - s.edges.right }
+
+fn draw_part(s: Model, mut v: ui.View<Msg>, key: str, part: dictula.Part) {
+    match part {
+        .Grow => v.space()
+        .Brand(text) => brand(s, mut v, key, text)
+        .Fangs => fangs(mut v, key, 150.0 / 68.0)
+        .Badge(text) => badge(s, mut v, key, text)
+        .Hero(text) => heading(s, mut v, key, text, 30.0, .Center)
+        .Title(text) => heading(s, mut v, key, text, 26.0, .Left)
+        .Lead(text) => words(s, mut v, key, text, 15.0, .Center)
+        .Body(text) => words(s, mut v, key, text, 15.0, .Left)
+        .Note(text) => words(s, mut v, key, text, 13.0, .Left)
+        .Empty(text) => {
+            let box = card(mut v)
+            let st = v.style(ui.Style { pad: ui.Insets.xy(16.0, 28.0), text_align: .Some(.Center), ..type_of(s, 15.0, ui.FACE_REGULAR, QUIET) })
+            v.col(key, ui.Box { style: box }) { mut v => v.text_box("text", text, .Fill, .Hug, st) }
+        }
+        .Chips(all) => chips(s, mut v, key, all)
+        .Primary { text, act } => button(s, mut v, key, Button { text: text.clone(), act: .Act(act.clone()), bg: INK, ink: DEEP, tall: 56.0, radius: 14.0 })
+        .Quiet { text, act } => button(s, mut v, key, Button { text: text.clone(), act: .Act(act.clone()), bg: PAGE, tall: 48.0, radius: 14.0 })
+        .Record { text, act } => button(s, mut v, key, Button { text: text.clone(), act: .Act(act.clone()), bg: INK, ink: DEEP, tall: 56.0, radius: 14.0, icon: "mic" })
+        .Top { act } => v.row(key, ui.Box { align: .Center, gap: 8.0, min_h: 44.0 }) { mut v =>
+            name(s, mut v, 24.0)
+            v.space()
+            icon_button(mut v, "settings", "settings", 22.0, INK, "Settings", act)
+        }
+        .Status { on, text, more } => {
+            let quiet = v.style(type_of(s, 13.0, ui.FACE_REGULAR, QUIET))
+            let mono = v.style(type_of(s, 12.0, ui.FACE_MONO, QUIET))
+            v.row(key, ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+                dot(mut v, "dot", if on { GREEN } else { ORANGE })
+                v.text("text", text, quiet)
+                v.text("more", more, mono)
+            }
+        }
+        .Back { text, act } => {
+            let st = v.style(type_of(s, 20.0, ui.FACE_SEMIBOLD, INK))
+            v.row(key, ui.Box { align: .Center, gap: 4.0 }) { mut v =>
+                icon_button(mut v, "back", "back", 22.0, INK, "Back", act)
+                v.text("text", text, st)
+                v.describe_heading()
+            }
+        }
+        .Step { text, act } => {
+            let mono = v.style(type_of(s, 12.0, ui.FACE_MONO, QUIET))
+            v.row(key, ui.Box { align: .Center }) { mut v =>
+                icon_button(mut v, "back", "back", 22.0, INK, "Back", act)
+                v.space()
+                v.text("text", text, mono)
+            }
+        }
+        .Label(text) => {
+            let st = v.style(type_of(s, 13.0, ui.FACE_SEMIBOLD, INK))
+            v.text_box(key, text, .Fill, .Hug, st)
+            v.describe_heading()
+        }
+        .More { text, more, act } => ends(s, mut v, key, Ends { text: text.clone(), more: more.clone(), act: act.clone() })
+        .Foot { text, more, act } => ends(s, mut v, key, Ends { text: text.clone(), more: more.clone(), act: act.clone(), foot: true })
+        .Choice { on } => choice(s, mut v, key, on)
+        .Card(rows) => {
+            let box = card(mut v)
+            v.col(key, ui.Box { style: box }) { mut v =>
+                for i in 0..rows.len() {
+                    if i > 0 && !(rows[i].end is .Fact(_)) { hairline(mut v, "l$i") }
+                    row(s, mut v, "r$i", rows[i])
+                }
+            }
+        }
+        .Result { text, lang, tag, took } => {
+            let box = v.style(ui.Style { bg: .Some(rgb(LAYER)), radius: 12.0, border_w: 1.0, border: .Some(hair()), pad: around(16.0, 14.0, 16.0, 16.0) })
+            v.col(key, ui.Box { gap: 12.0, style: box }) { mut v =>
+                copied(s, mut v, "head", tag, took, 14.0)
+                said(s, mut v, "said", text, lang, 17.0, room(s, v) - 32.0, 40)
+            }
+        }
+        .Mic { state, text, act } => try_mic(s, mut v, key, state, text, act)
+    }
+}
+
+/// A tick, "Copied", the language and how long it took.
+fn copied(s: Model, mut v: ui.View<Msg>, key: str, tag: str, took: str, size: f32) {
+    let bold = v.style(type_of(s, size, ui.FACE_SEMIBOLD, INK))
+    let mono = v.style(type_of(s, 11.0, ui.FACE_MONO, QUIET))
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+        glyph(mut v, "check", "check", 16.0, GREEN)
+        v.text("copied", "Copied", bold)
+        v.describe_live_polite()
+        plate(s, mut v, "tag", tag)
+        if !took.is_empty() { v.text("took", took, mono) }
+    }
+}
+
+/// The fangs and the name.
+fn name(s: Model, mut v: ui.View<Msg>, size: f32) {
+    fangs(mut v, "fangs", size * 1.4 / 68.0)
+    heading_text(s, mut v, "name", "Dictula", size, .Hug, .Left)
+}
+
+fn heading_text(s: Model, mut v: ui.View<Msg>, key: str, text: str, size: f32, w: ui.Sizing, side: ui.TextAlign) {
+    let look = type_of(s, size, ui.FACE_SEMIBOLD, INK)
+    let pt = look.font.size_pt
+    let st = v.style(ui.Style { text_align: .Some(side), font: ui.Font { letter_spacing: pt * -0.02, line_height: pt * 1.22, ..look.font }, ..look })
+    v.text_box(key, text, w, .Hug, st)
+    v.describe_heading()
+}
+fn heading(s: Model, mut v: ui.View<Msg>, key: str, text: str, size: f32, side: ui.TextAlign) { heading_text(s, mut v, key, text, size, .Fill, side) }
+
+fn words(s: Model, mut v: ui.View<Msg>, key: str, text: str, size: f32, side: ui.TextAlign) {
+    let st = v.style(ui.Style { text_align: .Some(side), ..type_of(s, size, ui.FACE_REGULAR, QUIET) })
+    v.text_box(key, text, .Fill, .Hug, st)
+}
+
+fn brand(s: Model, mut v: ui.View<Msg>, key: str, text: str) {
+    let fa = v.style(type_of(s, 15.0, FA, QUIET))
+    let mono = v.style(type_of(s, 12.0, ui.FACE_MONO, QUIET))
+    v.row(key, ui.Box { align: .Center, gap: 8.0, min_h: 44.0 }) { mut v =>
+        name(s, mut v, 20.0)
+        v.text("fa", "دیکتولا", fa)
+        v.space()
+        v.text("step", text, mono)
+    }
+}
+
+fn badge(s: Model, mut v: ui.View<Msg>, key: str, text: str) {
+    let bg = v.style(ui.Style { bg: .Some(rgb(RAISED)), radius: 8.0, pad: around(10.0, 5.0, 10.0, 5.0) })
+    let mono = v.style(type_of(s, 12.0, ui.FACE_MONO, INK))
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: 6.0, style: bg }) { mut v =>
+        glyph(mut v, "lock", "lock", 14.0, INK)
+        v.text("text", text, mono)
+    }
+}
+
+/// Side by side and centred, and on a new line when the next one doesn't fit.
+fn chips(s: Model, mut v: ui.View<Msg>, key: str, all: [str]) {
+    let font = type_of(s, 13.0, ui.FACE_REGULAR, QUIET).font
+    let wide: Vec<f32> = []
+    for text in all { wide.push(v.measure_text(text, font) + 26.0) }
+    let most = room(s, v)
+    let bg = v.style(ui.Style { radius: 8.0, border_w: 1.0, border: .Some(rgb(RULE)), pad: around(10.0, 0.0, 10.0, 0.0) })
+    v.col(key, ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        let i: u64 = 0
+        while i < all.len() {
+            let end = i + 1
+            let long = wide[i]
+            while end < all.len() && long + 8.0 + wide[end] <= most { long += 8.0 + wide[end]; end += 1 }
+            v.row("line$i", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+                for k in i..end {
+                    v.row("chip$k", ui.Box { w: .Hug, min_h: 32.0, align: .Center, gap: 4.0, style: bg }) { mut v => mixed(s, mut v, all[k], 13.0, QUIET) }
+                }
+            }
+            i = end
+        }
+    }
+}
+
+/// A line with something to tap at its end. At a page's foot that is the stronger of the two.
+struct Ends { text: str, more: str, act: str, foot: bool = false }
+
+fn ends(s: Model, mut v: ui.View<Msg>, key: str, e: Ends) {
+    let foot = e.foot
+    let a = v.style(if foot { type_of(s, 13.0, ui.FACE_REGULAR, QUIET) } else { type_of(s, 13.0, ui.FACE_SEMIBOLD, INK) })
+    let b = v.style(if foot { type_of(s, 13.0, ui.FACE_SEMIBOLD, INK) } else { type_of(s, 13.0, ui.FACE_MEDIUM, QUIET) })
+    v.row(key, ui.Box { min_h: 44.0, align: .Center }) { mut v =>
+        v.text("text", e.text, a)
+        if !foot { v.describe_heading() }
+        v.space()
+        let pad = v.style(ui.Style { pad: around(12.0, 0.0, 0.0, 0.0) })
+        v.row("more", ui.Box { w: .Hug, min_h: 44.0, align: .Center, style: pad }) { mut v =>
+            v.on_click(.Act(e.act.clone()))
+            v.text("text", e.more, b)
+            if !foot { glyph(mut v, "chevron", "chevron", 14.0, QUIET) }
+        }
+    }
+}
+
+fn row(s: Model, mut v: ui.View<Msg>, key: str, r: dictula.Row) {
+    if r.end is .Fact(value) {
+        let pad = v.style(ui.Style { pad: around(16.0, 10.0, 16.0, 10.0) })
+        let a = v.style(type_of(s, 13.0, ui.FACE_REGULAR, QUIET))
+        let b = v.style(type_of(s, 12.0, ui.FACE_MONO, INK))
+        v.row(key, ui.Box { align: .Center, style: pad }) { mut v =>
+            v.text_box("text", r.text, .Fixed(112.0), .Hug, a)
+            v.text_box("value", value, .Fill, .Hug, b)
+        }
+        return
+    }
+    let tall: f32 = if r.sub.is_empty() { 4.0 } else { 10.0 }
+    let right: f32 = match r.end { .Copy => 4.0, .Value(_) => 12.0, _ => 14.0 }
+    let whole = !r.act.is_empty() && (r.end is .Switch(_) || r.end is .Value(_)) // a tap anywhere on the row does it
+    let pad = v.style(ui.Style { pad: around(16.0, tall, right, tall), pressed_bg: if whole { .Some(rgb(RAISED)) } else { .None } })
+    v.row(key, ui.Box { min_h: 52.0, align: .Center, gap: 12.0, style: pad }) { mut v =>
+        if whole { v.on_click(.Act(r.act.clone())) }
+        if r.end is .Switch(on) { v.describe_switch(on) }
+        if !r.icon.is_empty() {
+            let bg = v.style(ui.Style { bg: .Some(rgb(RAISED)), radius: 10.0 })
+            v.row("icon", ui.Box { w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+                glyph(mut v, "icon", r.icon, if r.icon == "fangs" { 24.0 } else { 20.0 }, INK)
+            }
+        }
+        v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+            if r.end is .Copy {
+                let sub = v.style(type_of(s, 11.0, ui.FACE_MONO, QUIET))
+                said(s, mut v, "said", r.text, r.lang, 15.0, room(s, v) - 2.0 - 16.0 - 12.0 - 44.0 - 4.0, 3)
+                v.text_box("sub", r.sub, .Fill, .Hug, sub)
+            } else {
+                let st = v.style(type_of(s, 15.0, if r.icon.is_empty() { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }, INK))
+                v.text_box("text", r.text, .Fill, .Hug, st)
+                if !r.sub.is_empty() {
+                    let sub = v.style(type_of(s, 13.0, ui.FACE_REGULAR, QUIET))
+                    v.text_box("sub", r.sub, .Fill, .Hug, sub)
+                }
+            }
+        }
+        match r.end {
+            .Switch(on) => switch(mut v, on)
+            .Value(value) => v.row("end", ui.Box { w: .Hug, align: .Center, gap: 4.0 }) { mut v =>
+                let st = v.style(type_of(s, 14.0, face_for(value, ui.FACE_REGULAR), QUIET))
+                v.text("value", value, st)
+                if whole { glyph(mut v, "chevron", "chevron", 16.0, QUIET) }
+            }
+            .Button(value) => button(s, mut v, "end", Button { text: value.clone(), act: .Act(r.act.clone()), w: .Hug })
+            .Copy => icon_button(mut v, "end", "copy", 18.0, QUIET, "Copy again", r.act)
+            _ => {}
+        }
+    }
+}
+
+/// A squared switch of 44 by 26 dp.
+fn switch(mut v: ui.View<Msg>, on: bool) {
+    let at = v.spring("knob", if on { 1.0 } else { 0.0 }, motion.SNAP)
+    let track = v.style(ui.Style { bg: .Some(rgb(if on { INK } else { RULE })), radius: 7.0, pad: around(3.0 + 18.0 * at, 3.0, 0.0, 3.0) })
+    let knob = v.style(ui.Style { bg: .Some(rgb(if on { DEEP } else { QUIET })), radius: 4.0 })
+    v.row("track", ui.Box { w: .Fixed(44.0), h: .Fixed(26.0), style: track }) { mut v =>
+        v.rect("knob", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: knob })
+    }
+}
+
+/// The large microphone of the last setup page.
+fn try_mic(s: Model, mut v: ui.View<Msg>, key: str, state: u32, text: str, act: str) {
+    let on = state == 1
+    v.col(key, ui.Box { align: .Center }) { mut v =>
+        let bg = v.style(ui.Style {
+            bg: .Some(rgb(if on { INK } else { DEEP })), pressed_bg: .Some(rgb(if on { INK_HELD } else { RAISED })), radius: 28.0
+            border_w: if on { 0.0 } else { 1.0 }, border: .Some(edge()), opacity: if state == 2 { 0.5 } else { 1.0 }
+        })
+        v.row("mic", ui.Box { w: .Fixed(96.0), h: .Fixed(96.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+            if state != 2 { v.on_click(.Act(act.clone())) }
+            v.describe_label(text)
+            if on { stop(mut v, 21.0) } else { glyph(mut v, "icon", "mic", 36.0, INK) }
+        }
+        if on {
+            gap(mut v, "g1", 20.0)
+            v.row("line", ui.Box { w: .Hug, align: .Center, gap: 10.0 }) { mut v => recording(s, mut v, 20) }
+        }
+        gap(mut v, "g2", 14.0)
+        let st = v.style(ui.Style { text_align: .Some(.Center), ..type_of(s, 15.0, ui.FACE_MEDIUM, QUIET) })
+        v.text_box("text", text, .Fill, .Hug, st)
+        v.describe_live_polite()
+    }
+}
+
+/// The square that stops a recording.
+fn stop(mut v: ui.View<Msg>, side: f32) {
+    let st = v.style(ui.Style { bg: .Some(rgb(DEEP)), radius: side * 0.21 })
+    v.rect("stop", ui.Box { w: .Fixed(side), h: .Fixed(side), style: st })
+}
+
+/// The red dot, the clock and the voice.
+fn recording(s: Model, mut v: ui.View<Msg>, columns: u64) {
+    dot(mut v, "dot", RED)
+    let clock = v.style(type_of(s, 14.0, ui.FACE_MONO, RED))
+    v.text("clock", dictula.length(s.voice.ms), clock)
+    matrix(s, mut v, columns)
+}

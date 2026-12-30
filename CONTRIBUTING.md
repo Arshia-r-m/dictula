@@ -11,23 +11,24 @@ internet permission.
 
 ## Rules of the house
 
-- **Logic goes in Blood.** Java does only what Android demands of Java. [docs/architecture.md](docs/architecture.md) says
+- **Logic and looks go in Blood.** Java does only what Android demands of Java. [docs/architecture.md](docs/architecture.md) says
   which is which.
-- **Stay on the Blood version in `config.env`.** A Blood upgrade is its own pull request, with nothing else in it.
+- **Stay on the Blood version in `config.env`.** A Blood upgrade is its own pull request, with nothing else in it but the
+  matching `blood/android/host` and `org/bloodlang/ui`. Don't edit those two by hand.
 - **Nothing about your machine in the repository.** Paths and keys go in `config.local.env`. New versions and settings go
   in `config.env`.
 - **No new permissions** without a discussion, and never `INTERNET`.
-- **No new dependencies** in the Android shell. It has none, and that is why it is 84 KB.
+- **No new dependencies** in the Android shell. It has none besides Blood's own view.
 
 ## Tests
 
-`make test` runs Blood's unit tests (`blood/src/*_tests.blood`) and then real recordings through the speech models
+`make test` runs Blood's unit tests (`*_tests.blood` in `blood/src` and `blood/ui/src`) and then real recordings through the speech models
 (`tests/clips.tsv`).
 
 - Change to the dictation logic: add a unit test.
 - Change to how speech is read: add a recording you may share to `tests/data`, a line to `tests/clips.tsv`, and its source
   and licence to `tests/data/README.md`.
-- Change to the interface: try it on a phone or emulator, with a narrow screen and large text, and say in the pull request
+- Change to the interface: `blood/ui/src/ui_tests.blood` can lay a view out without a phone. Then try it on a phone or emulator, with a narrow screen and large text, and say in the pull request
   what you tried.
 
 ## Style

@@ -16,6 +16,7 @@ Speech is recognised on the phone. The app has no internet permission.
 >   daily, promises no compatibility before 1.0, and its ownership checker has known gaps.
 > - **TinyASR**, the speech recogniser, was days old when this was written.
 > - **Dictula itself** has been tried on an emulator, one phone and a handful of recordings, and has had no security review.
+>   Since Blood draws the interface (0.3.0), only on the emulator.
 >
 > Use it to learn from and to play with. Don't dictate anything you can't afford to see mistyped.
 
@@ -31,25 +32,27 @@ Speech is recognised on the phone. The app has no internet permission.
 
 | Part | Language | Lines | What it does |
 |---|---|---|---|
-| [`blood/src`](blood/src) | [Blood](https://github.com/anomalyco/blood) | 1,200 | The dictation, when it stops, language switching, settings, history, and what is on each screen of the app |
-| [`android/app/src/main/java`](android/app/src/main/java/app/dictula) | Java | 2,000 | Everything that touches Android: drawing, the bubble, the microphone, the notification, the tile |
-| [`blood/native`](blood/native) | C | 240 | Glue between Blood, TinyASR and Java |
+| [`blood/src`](blood/src) | [Blood](https://github.com/anomalyco/blood) | 1,000 | The dictation, when it stops, language switching, settings, history, and what every screen, the bubble and the sheet say |
+| [`blood/ui`](blood/ui) | Blood | 1,000 | Draws all of it: layout, type, icons, Persian text, the voice as dots |
+| [`blood/android`](blood/android) | Blood | 300 | What Android calls: one view per window |
+| [`android/app/src/main/java`](android/app/src/main/java/app/dictula) | Java | 1,100 | What Android demands of Java: windows, permissions, the microphone, the notification, the tile |
+| [`blood/native`](blood/native), [`blood/android/native`](blood/android/native) | C | 260 | Glue between Blood, TinyASR and Java |
+| [`blood/android/host`](blood/android/host) and `org/bloodlang/ui` | C, Java | not ours | Blood's own Android host, copied unchanged |
 | [`third_party/tinyasr`](https://github.com/dkaraush/tinyasr) | Rust | not ours | Speech recognition, voice detection and language detection |
 
-**Who draws the interface?** Java does, with the views Android already has. Blood decides what each screen of the app says
-and holds, hands that over as a list of parts, and Java turns the parts into views. The bubble, the result card and the
-hold-home sheet are Java alone. Blood has its own UI library with an Android host, and Dictula doesn't use it yet.
+**Who draws the interface?** Blood does, all of it, with its own UI library on Vulkan. Android still shapes the letters, lends
+its text field for editing, and draws the notification and the tile. Java opens the windows and passes on what was tapped.
 [docs/architecture.md](docs/architecture.md) has the details.
 
-**What is in the APK?** About 38 MB, nearly all of it speech models:
+**What is in the APK?** About 40 MB, nearly all of it speech models:
 
 | Part | Size in the APK |
 |---|---|
 | Speech models (TinyASR `en-fa`, language detection, voice detection) | 35.9 MB |
 | TinyASR's code (Rust) | 1.1 MB |
-| Fonts (Inter, Vazirmatn, JetBrains Mono) | 0.7 MB |
-| The app's logic with Blood's runtime | 0.4 MB |
-| The app's Java, compiled | 0.04 MB |
+| Everything written in Blood, with its runtime, UI library and Vulkan renderer | 1.5 MB |
+| Fonts (Inter, Vazirmatn, JetBrains Mono) | 1.4 MB |
+| The Java, compiled | 0.08 MB |
 
 ## Build
 
@@ -82,7 +85,7 @@ Nothing about your machine is in the scripts.
   ship, and the signing defaults.
 - `config.local.env` is yours and is not in git. Copy [`config.local.env.example`](config.local.env.example) to it for tool
   paths, a different output folder or a release key.
-- Any of them can also come from the environment: `APP_VERSION_NAME=0.3.0 make apk`.
+- Any of them can also come from the environment: `APP_VERSION_NAME=0.4.0 make apk`.
 
 Without any of that, the scripts look for `blood` and `javac` on `PATH`, and for the Android SDK in `ANDROID_HOME` or its
 default folder.
@@ -97,7 +100,10 @@ own key, and keep both out of the repository.
 
 ```
 android/app/src/main/   the Android shell, in the usual layout: AndroidManifest.xml, java/, res/, assets/
-blood/                  the Blood package: src/ (tests are the *_tests.blood files), native/ (C glue)
+blood/                  the Blood workspace; tests are the *_tests.blood files
+  src/, native/         dictula: the app without a screen, and the C glue to TinyASR
+  ui/                   dictula.ui: draws it, and knows nothing about Java
+  android/              dictula.android: what Android calls, the C glue to Java, and Blood's Android host
 scripts/                build-tinyasr.sh, build-apk.sh, test.sh, install.sh; env.sh finds the tools
 tests/                  clips.tsv says what each recording must come out as; data/ has the recordings
 third_party/tinyasr/    git submodule

@@ -1,0 +1,174 @@
+/// What BloodView calls, for each view on its own thread. A box holds the surface and the model behind an opaque handle.
+namespace dictula.android
+
+struct View {
+    surface: ui.android.Surface<dictula.ui.Msg>
+    model: dictula.ui.Model
+    /// The number that Stage.java knows this view by.
+    who: i32 = 0
+    ready: bool = false
+    /// A screen reader is on, and it is busy with the last tree.
+    reading: bool = false
+    held: bool = false
+    tree: Vec<u8> = []
+    /// The text field has had the focus.
+    focused: bool = false
+}
+
+extern service Java { fn tell(view: i32, what: [u8]) = "dictula_tell"; }
+
+// The codes of Stage.java. The view's number is in the bits above.
+const PAGE: i32 = 1
+const BUBBLE: i32 = 2
+const SAYS: i32 = 3
+const SHEET: i32 = 4
+/// How loud it is, as an f32, and how long it has gone on, as a u32.
+const VOICE: i32 = 5
+
+@export("blood_android_open")
+pub fn view_open(snapshot: [u8]) -> u64 {
+    let _ = snapshot // Java tells a new view what to show
+    std.hot.box_new<View>(View { surface: ui.android.Surface.new<dictula.ui.Msg>(512, .Dark), model: dictula.ui.Model {} })
+}
+
+@export("blood_android_close")
+pub fn view_close(handle: u64) -> bool {
+    std.hot.box_drop<View>(handle)
+    true
+}
+
+@export("blood_android_snapshot")
+pub fn view_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = handle
+    let _ = out
+    0
+}
+
+/// Fonts are picked once, before anything is measured.
+fn fonts(handle: u64) needs { ui.WindowHost } {
+    let faces: [(u8, str, u16); 7] = [
+        (ui.FACE_REGULAR, "Inter.ttf", 400), (ui.FACE_MEDIUM, "Inter.ttf", 500), (ui.FACE_SEMIBOLD, "Inter.ttf", 600),
+        (ui.FACE_MONO, "JetBrainsMono.ttf", 400),
+        (dictula.ui.FA, "Vazirmatn.ttf", 400), (dictula.ui.FA_MEDIUM, "Vazirmatn.ttf", 500), (dictula.ui.FA_STRONG, "Vazirmatn.ttf", 600),
+    ]
+    for f in faces { let _ = ui.android.font(handle, f.0, f.1, f.2, false) }
+}
+
+/// Something from Stage.java. True if it changes what is seen.
+fn hear(mut h: View, code: i32, data: [u8], now: u64) -> bool {
+    h.who = code >> 8
+    match code & 255 {
+        PAGE => {
+            h.model.kind = .Page
+            h.model.page = std.json.decode_bytes<dictula.Page>(data) ?? h.model.page.clone()
+        }
+        VOICE => {
+            if data.len() < 8 { return false }
+            h.model.voice.hear(std.f32.from_bits(std.bytes.load_u32_le(data, 0)), std.bytes.load_u32_le(data, 4).to_u64())
+        }
+        what => {
+            h.model.kind = if what == BUBBLE { .Bubble } else if what == SAYS { .Says } else { .Sheet }
+            h.model.hear(std.json.decode_bytes<dictula.Talk>(data) ?? h.model.talk.clone(), now)
+            if !h.model.talk.edit { h.focused = false }
+        }
+    }
+    true
+}
+
+@export("blood_android_event")
+pub fn view_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce: bool, text: [u8]) -> u32 needs { ui.WindowHost, ui.AndroidViewHost, Java } {
+    let h = std.hot.box_take<View>(handle)
+    if !h.ready {
+        fonts(handle)
+        h.ready = true
+    }
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    let seen = false
+    let field = dictula.ui.field()
+    match kind {
+        ui.android.EV_EDGES => if ui.android.Edges.decode(text) is .Some(e) {
+            h.model.edges = e.combined()
+            seen = true
+        }
+        ui.android.EV_TEXT_SCALE => { h.model.curve = text.to_vec(); seen = true }
+        ui.android.EV_EXTERNAL => {
+            seen = hear(mut h, a, text, now_ns)
+            if a & 255 == SAYS { ui.dispatch(mut h.surface.inner.window, mut h.model, .Beat) }
+        }
+        ui.android.EV_ACCESS => {
+            h.reading = h.surface.reader_enabled(ev)
+            h.held = b != 0
+            if !h.reading { h.tree = [] }
+        }
+        ui.android.EV_ACCESS_ACTION => {
+            if mods == ui.android.LONG_CLICK { h.model.tell.push("hold") }
+            else if mods == ui.android.SET_TEXT && h.model.talk.edit {
+                let new = std.text.from_utf8_slice(text) ?? ""
+                let end = new.len()
+                h.model.editor.set(move new, end, end)
+                seen = true
+            } else { let _ = h.surface.scroll_page(ev) }
+        }
+        _ => if h.model.editor.receive_checked(field, ev, text) is .Applied { seen = true } else {
+            if kind == ui.engine.EV_TICK { h.model.now = now_ns }
+            ui.android.route(mut h.surface.inner.window, mut h.model, ev)
+        }
+    }
+    let _ = reduce
+    if seen { h.surface.inner.window.invalidate() }
+    let keyboard: u32 = 0
+    if kind == ui.engine.EV_TICK { keyboard = tick(mut h, handle, field) }
+    else if h.model.kind == dictula.ui.Kind.Sheet && h.model.talk.edit && h.surface.inner.window.focused() == field { keyboard = 1 }
+    if h.reading && !h.held && (kind == ui.engine.EV_TICK || kind == ui.android.EV_ACCESS) { h.tree = tree(h) }
+    let told = std.mem.replace(mut h.model.tell, [])
+    for what in told { Java.tell(h.who, std.bytes.of_str(what)) }
+    let flags = h.surface.view_requests(handle, keyboard, false)
+    std.hot.box_put<View>(handle, move h)
+    flags
+}
+
+/// Draws a frame. The answer is 1 while Android's own text field lies over ours.
+fn tick(mut h: View, handle: u64, field: ui.Id) -> u32 needs { ui.WindowHost } {
+    h.surface.step(h.model, handle)
+    if h.model.kind == dictula.ui.Kind.Sheet && h.model.talk.edit {
+        // The field is what the sheet is for, so it always has the focus, unless a screen reader is on and moves it.
+        let has = h.surface.inner.window.focused() == field
+        h.focused = h.focused || has
+        if !has && !(h.focused && h.reading) {
+            h.surface.inner.window.input(mut h.model, .Focus { id: field })
+            h.surface.inner.window.invalidate()
+        }
+    }
+    let over = h.model.talk.edit && h.surface.overlay(field)
+    h.surface.show(handle)
+    if h.model.measure(h.surface.inner.window.rect_of(dictula.ui.fit())) { h.surface.inner.window.invalidate() }
+    if over { 1 } else { 0 }
+}
+
+fn tree(h: View) -> Vec<u8> {
+    if h.model.kind != dictula.ui.Kind.Bubble { return h.surface.project_reader([]) }
+    h.surface.project_reader([ui.android.ReaderAction { id: ui.key("bubble").child("plate"), label: "Open the menu", kind: .LongClick }])
+}
+
+fn give_bytes(from: [u8], mut out: [u8]) -> u64 {
+    if from.len() <= out.len() { for i in 0..from.len() { out[i] = from[i] } }
+    from.len()
+}
+
+/// What a screen reader finds in the view. Called first for its size, then to fill `out`.
+@export("blood_android_reader")
+pub fn view_reader(handle: u64, mut out: [u8]) -> u64 {
+    let h = std.hot.box_take<View>(handle)
+    let n = give_bytes(h.tree.view_of(), mut out)
+    std.hot.box_put<View>(handle, move h)
+    n
+}
+
+/// The text field, for the Android one that lies over it. Called in the same two steps.
+@export("blood_android_editor")
+pub fn view_editor(handle: u64, mut out: [u8]) -> u64 {
+    let h = std.hot.box_take<View>(handle)
+    let n: u64 = if h.model.kind == dictula.ui.Kind.Sheet && h.model.talk.edit { h.model.editor.write(h.surface, dictula.ui.field(), mut out) } else { 0 }
+    std.hot.box_put<View>(handle, move h)
+    n
+}

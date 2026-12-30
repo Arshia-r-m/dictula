@@ -8,11 +8,12 @@ What Dictula ships or builds with that others made. Dictula itself is under the 
 |---|---|---|
 | [TinyASR](https://github.com/dkaraush/tinyasr): the library, and the models `en-fa.tzf`, `tinylid.bin` and `silero_vad.onnx` from its `models/` folder | `third_party/tinyasr` (submodule), `libtinyasr.so` and `assets/` in the APK | Apache 2.0. The licence text goes into the APK as `assets/LICENSE-TinyASR.txt`. See TinyASR's README for the data its models were trained on. |
 | [Blood](https://github.com/anomalyco/blood): runtime and standard library, compiled into `libdictula.so` | not in this repository | MIT. Blood's own `THIRD-PARTY-NOTICES.md` lists what it includes in turn. |
+| Blood's Android host: the C and Java files that let its UI library draw on Android, v0.0.26, unchanged | `blood/android/host`, `android/app/src/main/java/org/bloodlang/ui` | MIT, Copyright (c) 2026 Anomaly, `blood/android/host/LICENSE` |
 | [Inter](https://github.com/rsms/inter) | `android/app/src/main/assets/Inter.ttf` | SIL Open Font License 1.1, `OFL-Inter.txt` beside it |
 | [Vazirmatn](https://github.com/rastikerdar/vazirmatn) | `android/app/src/main/assets/Vazirmatn.ttf` | SIL Open Font License 1.1, `OFL-Vazirmatn.txt` beside it |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | `android/app/src/main/assets/JetBrainsMono.ttf` | SIL Open Font License 1.1, `OFL-JetBrainsMono.txt` beside it |
 
-The icons and the logo in `android/app/src/main/res/drawable` were drawn for Dictula.
+The icons and the logo in `android/app/src/main/res/drawable` and `blood/ui/src/glyphs.blood` were drawn for Dictula.
 
 ## In the tests only
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Blood draws the whole interface: every screen, the bubble and the dictation sheet. Java is left with what Android demands
+  of it, and with 900 fewer lines.
+- A screen reader gets the headings, switches and notes from Blood, and "Open the menu" on the bubble.
+- The APK is 2 MB larger, and the app takes 7 to 10 MB more memory.
+
 ## 0.2.1
 
 - The bubble and the name show the full dotted logo. The status bar has a version with fewer, bigger dots.
