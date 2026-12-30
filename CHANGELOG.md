@@ -1,11 +1,27 @@
 # Changelog
 
+## 0.3.1
+
+- Has the fixes of 0.2.2 for recordings that came back empty. 0.3.0 did not.
+- With larger text, "Redo as Persian" stays on one line: a button gets the room its label needs, and two that don't fit
+  beside each other lie under each other.
+- With larger text, a message that is too long to lie beside the bubble goes above it, not under the bubble.
+
 ## 0.3.0
 
 - Blood draws the whole interface: every screen, the bubble and the dictation sheet. Java is left with what Android demands
   of it, and with 900 fewer lines.
 - A screen reader gets the headings, switches and notes from Blood, and "Open the menu" on the bubble.
 - The APK is 2 MB larger, and the app takes 7 to 10 MB more memory.
+
+## 0.2.2
+
+- A word or two ("Testing", "One, two, three") no longer comes back as nothing: when the recogniser returns no text, the
+  speech alone is read again with silence around it. Of 24 short test phrases 21 are now read; it was about 14.
+- A recording is read even when the language detector can't tell Persian from English, or no speech was noticed.
+- When a recording gives no text, Dictula says why: no sound from the microphone, no speech, no words, or the speech
+  model failed to load.
+- If the unpacked speech model can't be read, it is unpacked once more before giving up.
 
 ## 0.2.1
 

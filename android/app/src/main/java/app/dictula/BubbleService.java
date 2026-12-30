@@ -193,7 +193,8 @@ public final class BubbleService extends Service {
     private void draw(Stage on, int kind) {
         try {
             JSONObject talk = Stage.talk(recorder).put("menu", menu).put("drag", drag).put("resting", resting).put("slow", late)
-                    .put("left", left).put("room", (room() - place.y) / getResources().getDisplayMetrics().density);
+                    .put("left", left).put("room", (room() - place.y) / getResources().getDisplayMetrics().density)
+                    .put("wide", getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
             on.show(kind, talk.toString());
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -221,6 +222,8 @@ public final class BubbleService extends Service {
         over.flags = over.flags & ~(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
                 | (at == Place.FOOT ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : menu ? WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH : 0);
         over.gravity = at == Place.FOOT ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL : place.gravity;
+        // Large text can make it too long to lie beside the bubble.
+        if (at == Place.SIDE && Core.dp(BESIDE) + tall() + over.width > getResources().getDisplayMetrics().widthPixels) at = Place.ABOVE;
         over.x = at == Place.SIDE ? Core.dp(BESIDE) + tall() : 0;
         over.y = at == Place.FOOT ? Core.dp(48) : place.y;
         if (at == Place.ABOVE) {

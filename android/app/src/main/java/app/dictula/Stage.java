@@ -82,7 +82,7 @@ final class Stage {
     /** A `dictula.Talk` about this recording, or about none. */
     static JSONObject talk(Recorder r) throws JSONException {
         return new JSONObject().put("state", state(r)).put("settings", Core.settings()).put("text", r == null ? "" : r.text).put("lang", r == null ? 0 : r.lang)
-                .put("took", r == null ? 0 : r.took).put("only", r != null && r.only).put("slow", false).put("menu", false).put("drag", false)
-                .put("resting", false).put("left", false).put("room", 0).put("edit", false).put("lift", false);
+                .put("took", r == null ? 0 : r.took).put("only", r != null && r.only).put("why", r == null ? 0 : r.why).put("slow", false).put("menu", false).put("drag", false)
+                .put("resting", false).put("left", false).put("room", 0).put("wide", 0).put("edit", false).put("lift", false);
     }
 }

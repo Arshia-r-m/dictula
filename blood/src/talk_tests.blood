@@ -13,6 +13,13 @@ test "the bubble says what the recording is doing" {
     assert Talk { settings: on }.tall() == 56.0 && Talk { settings: on }.on_pause()
 }
 
+test "the bubble says why nothing came of a recording" {
+    assert Talk { state: 4, why: 2 }.says() == Says.Words { warn: false, text: "Didn't catch that", button: "Retry", act: "again" }
+    assert Talk { state: 4, why: 1 }.says() == Says.Words { warn: true, text: "No sound from the mic", button: "Retry", act: "again" }
+    assert Talk { state: 4, why: 3 }.bubble() == "Couldn't make out words. Tap to retry."
+    assert Talk { state: 4, why: 4 }.bubble() == "Speech engine failed. Tap to retry."
+}
+
 test "redo names the other language" {
     assert Talk { lang: 2 }.redo() == "Redo as English"
     assert Talk { lang: 1 }.redo() == "Redo as Persian"

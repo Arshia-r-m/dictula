@@ -71,7 +71,7 @@ public final class MainActivity extends Activity {
             return new JSONObject().put("now", now).put("zone", TimeZone.getDefault().getOffset(now)).put("mic", Recorder.allowed())
                     .put("overlay", Settings.canDrawOverlays(this)).put("assistant", roles.isRoleHeld(RoleManager.ROLE_ASSISTANT))
                     .put("tile", getSharedPreferences("bubble", 0).getBoolean("tile", false)).put("running", BubbleService.running)
-                    .put("state", Stage.state(r)).put("text", r == null ? "" : r.text).put("lang", r == null ? 0 : r.lang).put("took", r == null ? 0 : r.seconds).toString();
+                    .put("state", Stage.state(r)).put("text", r == null ? "" : r.text).put("lang", r == null ? 0 : r.lang).put("took", r == null ? 0 : r.seconds).put("why", r == null ? 0 : r.why).toString();
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }

@@ -5,7 +5,9 @@
 . "$(dirname "$0")/env.sh"
 
 clips=$OUT/test-clips
-if [ -f "$clips/en1.16k.wav" ] && [ -f "$clips/en2.16k.wav" ] && [ -f "$clips/mix1.16k.wav" ]; then exit 0; fi
+all=1
+for clip in en1 en2 en3 en4 mix1; do [ -f "$clips/$clip.16k.wav" ] || all=0; done
+if [ $all = 1 ]; then exit 0; fi
 if ! command -v say >/dev/null || ! command -v afconvert >/dev/null; then
     echo "no macOS voice here: the English and mixed clips are skipped" >&2
     exit 1
@@ -42,6 +44,9 @@ join() { # OUT GAP_MS SKIP_MS CLIP [SKIP_MS CLIP]...: 16 kHz mono 16-bit clips e
 
 speak en1 "Remind Sara that the release moves to Thursday."
 speak en2 "Order two more monitors for the new desks. [[slnc 700]] Then ask them to send the invoice."
+# A word or two, as people say to try it. The recogniser gives nothing for these until they are read again as only the speech.
+speak en3 "Testing."
+speak en4 "One two three."
 # One recording that changes language after a pause of about a second. fa1 starts with 1.9 s of room noise,
 # which has to go: with it the pause is long enough for the dictation to stop there, as it should.
 join "$clips/mix1.16k.wav" 500 0 "$clips/en2.16k.wav" 1800 "$ROOT/tests/data/fa1.16k.wav"

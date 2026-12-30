@@ -20,6 +20,7 @@ uint64_t dictula_begin(uint64_t models, uint32_t lang, bool on_pause);
 uint32_t dictula_feed(uint64_t dictation, const float *pcm, size_t n);
 int64_t dictula_finish(uint64_t dictation, uint32_t lang, uint8_t *out, size_t cap);
 uint32_t dictula_lang(uint64_t dictation);
+uint32_t dictula_spoke(uint64_t dictation);
 void dictula_end(uint64_t dictation);
 int32_t blood_android_register_view(uint64_t vm);
 
@@ -85,6 +86,7 @@ static jint feed(JNIEnv *e, jclass, jlong dictation, jfloatArray pcm, jint n) {
 }
 static jint finish(JNIEnv *e, jclass, jlong dictation, jint lang, jobject out) { return (jint)sound(e, dictula_finish(dictation, lang, at(e, out), size(e, out))); }
 static jint lang(JNIEnv *e, jclass, jlong dictation) { return (jint)sound(e, dictula_lang(dictation)); }
+static jint spoke(JNIEnv *e, jclass, jlong dictation) { return (jint)sound(e, dictula_spoke(dictation)); }
 static void end(JNIEnv *e, jclass, jlong dictation) { dictula_end(dictation); sound(e, 0); }
 
 static JavaVM *java;
@@ -119,6 +121,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *) {
         {"feed", "(J[FI)I", feed},
         {"finish", "(JILjava/nio/ByteBuffer;)I", finish},
         {"lang", "(J)I", lang},
+        {"spoke", "(J)I", spoke},
         {"end", "(J)V", end},
     };
     jclass core = (*e)->FindClass(e, "app/dictula/Core");

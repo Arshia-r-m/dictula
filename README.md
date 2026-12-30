@@ -16,7 +16,6 @@ Speech is recognised on the phone. The app has no internet permission.
 >   daily, promises no compatibility before 1.0, and its ownership checker has known gaps.
 > - **TinyASR**, the speech recogniser, was days old when this was written.
 > - **Dictula itself** has been tried on an emulator, one phone and a handful of recordings, and has had no security review.
->   Since Blood draws the interface (0.3.0), only on the emulator.
 >
 > Use it to learn from and to play with. Don't dictate anything you can't afford to see mistyped.
 

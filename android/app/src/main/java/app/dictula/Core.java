@@ -33,6 +33,7 @@ final class Core {
     static native int feed(long dictation, float[] pcm, int n);
     static native int finish(long dictation, int lang, ByteBuffer out);
     static native int lang(long dictation);
+    static native int spoke(long dictation);
     static native void end(long dictation);
 
     static { System.loadLibrary("dictula"); }
@@ -49,6 +50,7 @@ final class Core {
     static Context context;
     static long app;
     private static long models;
+    private static boolean retried;
     private static final ByteBuffer out = ByteBuffer.allocateDirect(1 << 20);
 
     static void start(Context c) {
@@ -99,7 +101,17 @@ final class Core {
             }
             if (!half.renameTo(dir)) throw new IOException("could not store the speech model");
         }
-        return models = load(utf8(dir.getPath()));
+        try {
+            return models = load(utf8(dir.getPath()));
+        } catch (IllegalStateException e) {
+            // The files on the phone are not what they should be. Unpack them once more before giving up.
+            if (retried) throw e;
+            retried = true;
+            File[] old = dir.listFiles();
+            if (old != null) for (File f : old) f.delete();
+            dir.delete();
+            return models();
+        }
     }
 
     static void copy(String text) {

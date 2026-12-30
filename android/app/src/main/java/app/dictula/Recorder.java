@@ -32,6 +32,10 @@ final class Recorder {
     int lang;
     /** Reading it as the other language gave nothing. */
     boolean only;
+    /** Why there is no text, as `dictula.nothing` numbers it: 1 no sound from the microphone, 2 no speech in it, 3 no words in the speech, 4 the speech engine failed. */
+    int why;
+    /** The loudest it got, in decibels. Silence that Android hands out in place of the microphone stays at -90. */
+    private volatile float loudest = -90;
 
     private final Runnable changed;
     private final LinkedBlockingQueue<float[]> heard = new LinkedBlockingQueue<>();
@@ -88,6 +92,7 @@ final class Recorder {
             float sum = 0;
             for (float x : some) sum += x * x;
             level = (float) (10 * Math.log10(sum / n + 1e-9));
+            if (level > loudest) loudest = level;
             heard.add(some);
         }
         mic.stop();
@@ -107,13 +112,16 @@ final class Recorder {
                 }
             }
             if (dropped) { end(); return; }
-            String said = phase == 2 ? "" : finish(0);
+            String said = finish(0); // also when no speech was noticed: the recogniser has ears of its own
             int as = Core.lang(dictation);
-            Core.main.post(() -> ready(said, as, false));
+            boolean spoke = Core.spoke(dictation) != 0;
+            int reason = !said.isEmpty() ? 0 : loudest < -88 ? 1 : spoke ? 3 : 2;
+            Log.i("Dictula", "heard: phase " + phase + ", loudest " + Math.round(loudest) + " dB, speech " + spoke + ", language " + as + ", " + said.length() + " characters");
+            Core.main.post(() -> { why = reason; ready(said, as, false); });
         } catch (Exception e) {
             Log.e("Dictula", "speech", e);
             recording = false;
-            Core.main.post(() -> settle(State.NOTHING));
+            Core.main.post(() -> { why = 4; settle(State.NOTHING); });
         }
     }
 

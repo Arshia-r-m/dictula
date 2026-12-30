@@ -95,3 +95,16 @@ test "history puts each day in a card of its own" {
     for p in page(a, f).parts { if p is .Card(c) { rows.push(c.len()) } }
     assert rows.len() == 2 && rows[0] == 2 && rows[1] == 1
 }
+
+test "the try page says why nothing came of a recording" {
+    let a = app()
+    a.screen = .Try
+    let f = facts()
+    f.state = 4
+    let seen: Vec<str> = []
+    for why in [2u32, 1] {
+        f.why = why
+        for p in page(a, f).parts { if p is .Mic { state: _, text, act: _ } { seen.push(text.clone()) } }
+    }
+    assert seen == ["Didn't catch that. Tap to retry.", "No sound from the mic. Tap to retry."]
+}

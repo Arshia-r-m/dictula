@@ -75,3 +75,34 @@ test "the ring runs out after five seconds and starts again for a new text" {
     m.now = 4_000_000_000
     assert m.left() == 1.0
 }
+
+/// The phone's text size, the way Android tells it: how large 0 to 100 sp are.
+priv fn curve(scale: f32) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for sp in 0..101u64 {
+        let bits = std.f32.to_bits(sp.to_f32() * scale)
+        for k in 0..4u32 { out.push(((bits >> (8 * k)) & 255).to_u8()) }
+    }
+    out
+}
+
+test "the label of a button stays on one line, however large the text is" {
+    let card_at = ui.key("window").child("all").child("fit").child("card").child("pair")
+    for scale in [1.0f32, 1.15, 1.3, 1.6, 2.0] {
+        let m = says(card())
+        m.curve = curve(scale)
+        let s = drawn(mut m, 320.0, 400.0)
+        let beside = s.inner.window.rect_of(card_at.child("a").child("redo"))
+        let r = beside ?? s.inner.window.rect_of(card_at.child("redo")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+        assert r.h >= 44.0 && r.h < 13.0 * scale * 1.45 * 1.5 + 8.0 + 16.0
+        assert r.x >= 0.0 && r.x + r.w <= 320.0
+    }
+}
+
+test "a message that is wider than the screen takes a second line" {
+    let m = says(dictula.Talk { state: 4, why: 3, wide: 360.0 })
+    m.curve = curve(2.0)
+    let s = drawn(mut m, 360.0, 200.0)
+    let r = s.inner.window.rect_of(dictula.ui.fit()) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert r.w > 200.0 && r.w <= 361.0 && r.h > 48.0 + 22.0
+}

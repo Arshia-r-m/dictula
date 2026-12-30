@@ -2,6 +2,8 @@
 # Persian clips are in tests/data. English and mixed ones are made by scripts/make-test-clips.sh.
 en1.16k.wav	en	release moves to Thursday
 en2.16k.wav	en	ask them to send the invoice
+en3.16k.wav	en	Testing
+en4.16k.wav	en	One, two, three
 fa1.16k.wav	fa	هسته‌های ناپایداری
 fa2.16k.wav	fa	در ماه اکتبر آغاز شد
 fa3.16k.wav	fa	یک فرهنگ واحد است

@@ -13,6 +13,8 @@ pub struct Talk {
     pub took: i64 = 0
     /// Reading it as the other language gave nothing.
     pub only: bool = false
+    /// Why there is no text, see `nothing`.
+    pub why: u32 = 0
     /// The working has taken so long that it is worth saying.
     pub slow: bool = false
     /// The bubble was held, and its menu is open.
@@ -25,6 +27,8 @@ pub struct Talk {
     pub left: bool = false
     /// How much of the screen is free from the bubble's foot up, in dp.
     pub room: f32 = 0.0
+    /// The width of the screen, in dp.
+    pub wide: f32 = 0.0
     /// The sheet: the text is being edited.
     pub edit: bool = false
     /// The sheet: Android covers the foot of the screen with its own preview of what was copied.
@@ -61,7 +65,7 @@ pub fn Talk.says(t: Talk) -> Says {
         // reading it again: its card stays until the new text is there
         2 => if !t.text.is_empty() { .Card } else if t.slow { .Words { warn: false, text: "Transcribing…", button: "", act: "close" } } else { .Nothing }
         3 => .Card
-        4 => .Words { warn: false, text: "Didn't catch that", button: "Retry", act: "again" }
+        4 => .Words { warn: amiss(t.why), text: nothing(t.why), button: "Retry", act: "again" }
         5 => .Words { warn: true, text: "Microphone is off", button: "Fix", act: "fix" }
         _ => .Nothing
     }
@@ -73,11 +77,35 @@ pub fn Talk.bubble(t: Talk) -> str {
         1 => "Listening. Tap to stop and copy."
         2 => "Transcribing. Tap to cancel."
         3 => "Copied. Tap to dictate again."
-        4 => "Didn't catch that. Tap to retry."
+        4 => "${nothing(t.why)}. Tap to retry."
         5 => "Microphone is off. Tap to fix."
         _ => "Dictate"
     }
 }
+
+/// Why nothing came of a recording, as a title: 1 the microphone gave no sound, 2 no speech in the sound, 3 speech but no words,
+/// 4 the speech engine failed. Recorder.java finds out which.
+pub fn nothing(why: u32) -> str {
+    match why {
+        1 => "No sound from the mic"
+        3 => "Couldn't make out words"
+        4 => "Speech engine failed"
+        _ => "Didn't catch that"
+    }
+}
+
+/// And what to do about it.
+pub fn advice(why: u32) -> str {
+    match why {
+        1 => "Android gave Dictula silence, not the microphone. Open Dictula and try again, and check that microphone access is on in Quick Settings."
+        3 => "Speech was heard, but no words came of it. Try again a little closer to the phone."
+        4 => "The speech model did not load. Restart the phone, or install Dictula again."
+        _ => "No speech was heard. Your clipboard is as it was."
+    }
+}
+
+/// Something is wrong with the phone, not with what was said.
+pub fn amiss(why: u32) -> bool { why == 1 || why == 4 }
 
 pub fn language(lang: u32) -> str { if lang == 2 { "Persian" } else { "English" } }
 

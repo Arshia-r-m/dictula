@@ -71,16 +71,13 @@ fn panel(s: Model, mut v: ui.View<Msg>, t: dictula.Talk) {
             said(s, mut v, "said", t.text, t.lang, 17.0, wide, 8)
             note(s, mut v, "Paste it anywhere. This sheet closes by itself unless you touch it.")
             gap(mut v, "g2", 20.0)
-            v.row("more", ui.Box { gap: 8.0 }) { mut v =>
-                button(s, mut v, "redo", redo(t, 48.0, 12.0))
-                button(s, mut v, "edit", Button { text: "Edit", act: .Act("edit"), tall: 48.0, radius: 12.0 })
-            }
+            pair(s, mut v, wide + 2.0, 8.0, "redo", redo(t, 48.0, 12.0), "edit", Button { text: "Edit", act: .Act("edit"), tall: 48.0, radius: 12.0 })
             gap(mut v, "g3", 8.0)
             button(s, mut v, "done", Button { text: "Done", act: .Act("close"), bg: INK, ink: DEEP, tall: 52.0, radius: 12.0 })
         }
         4 => {
-            head(s, mut v, "Didn't catch that", "", "", 0)
-            note(s, mut v, "No speech was heard. Your clipboard is as it was.")
+            head(s, mut v, dictula.nothing(t.why), "", if dictula.amiss(t.why) { "dot" } else { "" }, ORANGE)
+            note(s, mut v, dictula.advice(t.why))
             two(s, mut v, "Close", .Act("close"), "Retry", .Act("again"))
         }
         5 => {

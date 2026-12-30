@@ -20,6 +20,8 @@ pub struct Facts {
     pub text: str
     pub lang: u32
     pub took: u32
+    /// Why there is no text, see `nothing`.
+    pub why: u32 = 0
 }
 
 pub struct App {
@@ -245,7 +247,7 @@ priv fn try_it(facts: Facts) -> Vec<Part> {
             1 => "Listening. Tap to stop."
             2 => "Transcribing"
             3 => "Tap to try again"
-            4 => "Didn't catch that. Tap to retry."
+            4 => "${nothing(facts.why)}. Tap to retry."
             _ => "The microphone is off. Tap to allow it."
         }
         act: if facts.mic { "try_mic" } else { "allow_mic" }

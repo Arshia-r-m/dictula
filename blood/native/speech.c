@@ -96,6 +96,25 @@ uint32_t dt_tell(uint64_t models, const float *pcm, size_t n) {
     return (strcmp(lang, "fa") == 0 ? 2 : 1) + (p < 0.3f ? 4 : 0);
 }
 
+/// The likelier of the two for the sound as it is, speech or not: for when dt_detect hears no speech in it. 0 if it can't be told.
+uint32_t dt_guess(uint64_t models, const float *pcm, size_t n) {
+    Models *m = (Models *)(uintptr_t)models;
+    uint32_t count = tinylid_num_languages(m->lid), best = 0;
+    float *p = count ? calloc(count, sizeof(float)) : NULL;
+    if (!p || n == 0) { free(p); return 0; }
+    if (tinylid_predict(m->lid, pcm, n, 16000, 0, p) == 0 && tinylid_restrict(m->lid, p, "en,fa", p) == 0) {
+        float en = 0, fa = 0;
+        for (uint32_t i = 0; i < count; i++) {
+            const char *name = tinylid_language(m->lid, i);
+            if (strcmp(name, "en") == 0) en = p[i];
+            if (strcmp(name, "fa") == 0) fa = p[i];
+        }
+        if (en > 0 || fa > 0) best = fa > en ? 2 : 1;
+    }
+    free(p);
+    return best;
+}
+
 uint64_t dt_session(uint64_t models, uint32_t lang) {
     Models *m = (Models *)(uintptr_t)models;
     return (uint64_t)(uintptr_t)tinyasr_session_new(m->asr, code(lang), NULL, 1, 0, NULL, 0);
@@ -123,4 +142,16 @@ int64_t dt_transcribe(uint64_t models, uint32_t lang, const float *pcm, size_t n
     }
     tinyasr_file_free(f);
     return (int64_t)used;
+}
+
+/// The same for only the speech in it, end to end, with `before` and `after` samples of silence around it. 0 when it holds no speech.
+int64_t dt_transcribe_speech(uint64_t models, uint32_t lang, const float *pcm, size_t n, uint64_t before, uint64_t after, uint8_t *out, size_t cap) {
+    Models *m = (Models *)(uintptr_t)models;
+    if (n == 0 || before > 160000 || after > 160000) return 0;
+    float *framed = calloc(before + n + after, sizeof(float));
+    if (!framed) return -1;
+    int64_t speech = tinylid_speech(m->lid, pcm, n, framed + before);
+    int64_t got = speech > 0 ? dt_transcribe(models, lang, framed, before + (size_t)speech + after, out, cap) : 0;
+    free(framed);
+    return got;
 }

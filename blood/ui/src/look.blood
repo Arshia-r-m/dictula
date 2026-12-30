@@ -81,15 +81,40 @@ struct Button {
     w: ui.Sizing = .Fill
 }
 
+/// How its label is set. One that needs a second line all the same keeps it in the middle.
+fn label_of(s: Model, b: Button) -> ui.Style {
+    let size: f32 = if b.tall >= 56.0 { 16.0 } else if b.tall >= 48.0 { 15.0 } else { 13.0 }
+    ui.Style { text_align: .Some(.Center), ..type_of(s, size, face_for(b.text, ui.FACE_SEMIBOLD), b.ink) }
+}
+
 fn button(s: Model, mut v: ui.View<Msg>, key: str, b: Button) {
     let held = if b.bg == INK { INK_HELD } else if b.bg == RAISED { RULE } else { RAISED }
-    let size: f32 = if b.tall >= 56.0 { 16.0 } else if b.tall >= 48.0 { 15.0 } else { 13.0 }
-    let bg = v.style(ui.Style { bg: .Some(rgb(b.bg)), pressed_bg: if b.on { .Some(rgb(held)) } else { .None }, radius: b.radius, pad: around(16.0, 0.0, 16.0, 0.0) })
-    let st = v.style(type_of(s, size, face_for(b.text, ui.FACE_SEMIBOLD), b.ink))
+    let bg = v.style(ui.Style { bg: .Some(rgb(b.bg)), pressed_bg: if b.on { .Some(rgb(held)) } else { .None }, radius: b.radius, pad: around(16.0, 4.0, 16.0, 4.0) })
+    let st = v.style(label_of(s, b))
     v.row(key, ui.Box { w: b.w, min_h: b.tall, align: .Center, justify: .Center, gap: 10.0, style: bg }) { mut v =>
         if b.on { v.on_click(b.act.clone()) }
         if !b.icon.is_empty() { glyph(mut v, "icon", b.icon, 20.0, b.ink) }
         v.text("text", b.text, st)
+    }
+}
+
+/// Two buttons beside each other in this width: halves, unless a label needs more than its half, which grows with the size
+/// of text that the phone is set to. When both don't fit in one row they lie under each other.
+fn pair(s: Model, mut v: ui.View<Msg>, wide: f32, space: f32, one: str, first: Button, other: str, second: Button) {
+    let a = v.measure_text(first.text, label_of(s, first).font).ceil() + 34.0
+    let b = v.measure_text(second.text, label_of(s, second).font).ceil() + 34.0
+    let half = (wide - space) / 2.0
+    if a + space + b > wide {
+        v.col("pair", ui.Box { gap: space }) { mut v =>
+            button(s, mut v, one, first)
+            button(s, mut v, other, second)
+        }
+        return
+    }
+    let left = if a > half { a } else if b > half { wide - space - b } else { half }
+    v.row("pair", ui.Box { gap: space }) { mut v =>
+        v.col("a", ui.Box { w: .Fixed(left) }) { mut v => button(s, mut v, one, first) }
+        v.col("b", ui.Box { w: .Fixed(wide - space - left) }) { mut v => button(s, mut v, other, second) }
     }
 }
 

@@ -127,6 +127,12 @@ pub fn lang(dictation: u64) -> u32 {
     std.hot.with_box<dictula.Dictation, u32>(dictation, { d => d.lang })
 }
 
+/// Whether any speech was heard in it, as the recording stands.
+@export("dictula_spoke")
+pub fn spoke(dictation: u64) -> u32 {
+    std.hot.with_box<dictula.Dictation, u32>(dictation, { d => if d.spoke { 1 } else { 0 } })
+}
+
 @export("dictula_end")
 pub fn end(dictation: u64) needs { dictula.Speech } {
     let d = std.hot.box_take<dictula.Dictation>(dictation)

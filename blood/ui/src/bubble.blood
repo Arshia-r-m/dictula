@@ -45,15 +45,20 @@ fn draw_says(s: Model, mut v: ui.View<Msg>) {
                         }
                     }
                     .Words { warn, text, button: name, act } => {
-                        let bg = v.style(ui.Style { pad: around(14.0, 0.0, if name.is_empty() { 14.0 } else { 4.0 }, 0.0), ..floating(14.0, DEEP) })
+                        let bg = v.style(ui.Style { pad: around(14.0, 4.0, if name.is_empty() { 14.0 } else { 4.0 }, 4.0), ..floating(14.0, DEEP) })
                         let st = v.style(type_of(s, 14.0, ui.FACE_SEMIBOLD, INK))
-                        v.row("pill", ui.Box { w: .Hug, h: .Fixed(s.talk.tall()), align: .Center, gap: 10.0, style: bg }) { mut v =>
+                        // With large text it may not fit in the screen's width, and takes a second line.
+                        let again = Button { text: name.clone(), act: .Act(act.clone()), tall: s.talk.tall() - 8.0, radius: 10.0, w: .Hug }
+                        let rest = 16.0 + 28.0 + (if warn { 18.0 } else { 0.0 }) + (if name.is_empty() { 0.0 } else { v.measure_text(name, label_of(s, again).font) + 34.0 })
+                        let long = v.measure_text(text, type_of(s, 14.0, ui.FACE_SEMIBOLD, INK).font)
+                        let w: ui.Sizing = if s.talk.wide > 0.0 && long + rest > s.talk.wide { .Fixed(s.talk.wide - rest) } else { .Hug }
+                        v.row("pill", ui.Box { w: .Hug, min_h: s.talk.tall(), align: .Center, gap: 10.0, style: bg }) { mut v =>
                             v.on_click(.Act(act.clone()))
                             if warn { dot(mut v, "dot", ORANGE) }
-                            v.text("text", text, st)
+                            v.text_box("text", text, w, .Hug, st)
                             v.describe_live_polite()
                             if !name.is_empty() {
-                                button(s, mut v, "button", Button { text: name.clone(), act: .Act(act.clone()), tall: s.talk.tall() - 8.0, radius: 10.0, w: .Hug })
+                                button(s, mut v, "button", again)
                             }
                         }
                     }
@@ -112,10 +117,7 @@ fn result(s: Model, mut v: ui.View<Msg>) {
         }
         let pad = v.style(ui.Style { pad: around(10.0, 2.0, 10.0, 12.0) })
         v.col("text", ui.Box { style: pad }) { mut v => said(s, mut v, "said", t.text, t.lang, 16.0, 304.0 - 34.0, 4) }
-        v.row("buttons", ui.Box { gap: 6.0 }) { mut v =>
-            button(s, mut v, "redo", redo(t, 44.0, 8.0))
-            button(s, mut v, "edit", Button { text: "Edit", act: .Act("edit") })
-        }
+        pair(s, mut v, 304.0 - 12.0, 6.0, "redo", redo(t, 44.0, 8.0), "edit", Button { text: "Edit", act: .Act("edit") })
     }
 }
 

@@ -11,6 +11,8 @@ pub extern service Speech {
     fn push(session: u64, pcm: [f32], mut out: [u8]) -> i64 = "dt_push"
     fn session_free(session: u64) = "dt_session_free"
     fn transcribe(models: u64, lang: u32, pcm: [f32], mut out: [u8]) -> i64 = "dt_transcribe"
+    fn transcribe_speech(models: u64, lang: u32, pcm: [f32], before: u64, after: u64, mut out: [u8]) -> i64 = "dt_transcribe_speech"
+    fn guess(models: u64, pcm: [f32]) -> u32 = "dt_guess"
 }
 
 const RATE: u64 = 16_000
@@ -24,6 +26,26 @@ const ROOM: u64 = 262_144
 const BREATH: u64 = 6_400
 /// A part with less speech than this goes with its neighbour: too little to tell a language by.
 const ENOUGH_TO_SWITCH: u64 = 9_600
+/// A word or two alone often comes back as nothing, and whether it does hangs on how much silence is around it. Read again as only
+/// the speech, with these amounts of silence before and after it, it mostly comes back: of 24 spoken test phrases about 14 were read
+/// as recorded, and 21 to 23 with these. They are tried in this order, only while the text is empty.
+const RETRIES: u64 = 4
+priv fn silence_before(retry: u64) -> u64 {
+    match retry {
+        0 => 16_000
+        1 => 32_000
+        2 => 16_000
+        _ => 4_000
+    }
+}
+priv fn silence_after(retry: u64) -> u64 {
+    match retry {
+        0 => 4_000
+        1 => 4_000
+        2 => 0
+        _ => 8_000
+    }
+}
 
 /// One recording, from the tap to the text.
 pub struct Dictation {
@@ -108,14 +130,19 @@ priv fn listen(mut d: Dictation, pcm: [f32]) needs { Speech } {
 /// The final text: the whole recording again, with everything said as context.
 pub fn Dictation.finish(mut d: Dictation) -> str needs { Speech } {
     d.close()
-    if !d.spoke { return "" }
-    if d.wanted == 0 {
+    if d.pcm.len() < A_WORD { return "" }
+    if d.wanted == 0 && d.spoke {
         let turns = d.turns()
-        if turns.len() > 1 { return d.read_turns(turns) }
+        if turns.len() > 1 {
+            let text = d.read_turns(turns)
+            if !text.is_empty() { return text }
+        }
     }
     let lang = d.wanted
     if lang == 0 { lang = Speech.detect(d.models, d.pcm.view_of()) }
     if lang == 0 { lang = d.lang }
+    // The detector hears no speech in it. The recogniser may still, so go by the likelier language of the sound as it is.
+    if lang == 0 { lang = Speech.guess(d.models, d.pcm.view_of()) }
     if lang == 0 { return "" }
     let text = d.read_as(lang)
     if written_in(text) != 0 { d.lang = written_in(text) }
@@ -166,8 +193,17 @@ priv fn Dictation.read_as(mut d: Dictation, lang: u32) -> str needs { Speech } {
 priv fn Dictation.read(d: Dictation, lang: u32, from: u64, to: u64) -> str needs { Speech } {
     let out = Vec.filled<u8>(ROOM, 0)
     let n = Speech.transcribe(d.models, lang, d.pcm.view_of()[from..to], mut out.items.slice_mut(0, ROOM))
-    if n <= 0 { return "" }
-    pieces_text(std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) ?? "")
+    let text = if n > 0 { pieces_text(std.text.from_utf8_slice(out.view_of()[0..n.to_u64()]) ?? "") } else { "" }
+    if !text.is_empty() { return text }
+    let retry: u64 = 0
+    while retry < RETRIES {
+        let m = Speech.transcribe_speech(d.models, lang, d.pcm.view_of()[from..to], silence_before(retry), silence_after(retry), mut out.items.slice_mut(0, ROOM))
+        retry += 1
+        if m <= 0 { continue }
+        let again = pieces_text(std.text.from_utf8_slice(out.view_of()[0..m.to_u64()]) ?? "")
+        if !again.is_empty() { return again }
+    }
+    ""
 }
 
 pub fn Dictation.close(mut d: Dictation) needs { Speech } {
